@@ -287,72 +287,99 @@ class CalibratedStatForecaster:
             reliability_baseline=reliability_diagram(y_true_all, p_base_all, n_bins=5),
         )
 
-    def predict_asset(
+    def _abstained_output(
+        self,
+        *,
+        fid: str,
+        asset_id: str,
+        target: TargetName,
+        as_of_dt: datetime,
+        target_period: str,
+        reason: str,
+        base_rate: float,
+        n_train: int,
+        evidence_span_ids: list[str],
+    ) -> ForecastOutput:
+        return ForecastOutput(
+            forecast_id=fid,
+            asset_id=asset_id,
+            target=target,
+            as_of=as_of_dt,
+            target_period=target_period,
+            abstained=True,
+            abstain_reason=reason,
+            probability=None,
+            raw_probability=None,
+            base_rate=round(base_rate, 4),
+            uncertainty_halfwidth=None,
+            model_used="abstained",
+            calibration_method="none",
+            blend_kept=False,
+            backtest_brier_stats=None,
+            backtest_brier_baseline=None,
+            backtest_brier_blended=None,
+            n_train_examples=n_train,
+            evidence_span_ids=evidence_span_ids,
+        )
+
+    def predict_batch(
         self,
         store: PointInTimeDataStore,
-        asset_id: str,
+        asset_ids: list[str],
         *,
         as_of: datetime | str,
         target: TargetName = "REV_YOY_GT_10",
         target_period: str = "NEXT_Q",
-        llm_signal: LLMFeatureSignal | None = None,
-    ) -> ForecastOutput:
-        """Generate a calibrated point-in-time forecast for asset_id, abstaining if evidence is thin."""
+        llm_signals: dict[str, LLMFeatureSignal] | None = None,
+    ) -> dict[str, ForecastOutput]:
+        """Generate calibrated point-in-time forecasts for multiple assets sharing one fit at as_of."""
         as_of_dt = parse_ist_datetime(as_of)
-        snapshot = build_asset_features(
-            store, asset_id, as_of=as_of_dt, llm_signal=llm_signal
-        )
+        snapshots = {
+            aid: build_asset_features(
+                store, aid, as_of=as_of_dt, llm_signal=(llm_signals or {}).get(aid)
+            )
+            for aid in asset_ids
+        }
         examples = build_walk_forward_examples(store, as_of=as_of_dt, target=target)
         train_ex = [ex for ex in examples if ex.target_resolution_at <= as_of_dt]
         y_tr = np.array([ex.label for ex in train_ex], dtype=int) if train_ex else np.array([], dtype=int)
         base_rate = _smooth_base_rate(y_tr) if len(y_tr) > 0 else 0.5
-        fid = f"FC_{target}_{asset_id}_{as_of_dt.strftime('%Y%m%d')}"
 
-        if snapshot.thin_evidence_reasons:
-            return ForecastOutput(
-                forecast_id=fid,
-                asset_id=asset_id,
-                target=target,
-                as_of=as_of_dt,
-                target_period=target_period,
-                abstained=True,
-                abstain_reason="; ".join(snapshot.thin_evidence_reasons),
-                probability=None,
-                raw_probability=None,
-                base_rate=round(base_rate, 4),
-                uncertainty_halfwidth=None,
-                model_used="abstained",
-                calibration_method="none",
-                blend_kept=False,
-                backtest_brier_stats=None,
-                backtest_brier_baseline=None,
-                backtest_brier_blended=None,
-                n_train_examples=len(train_ex),
-                evidence_span_ids=snapshot.evidence_span_ids,
-            )
+        results: dict[str, ForecastOutput] = {}
+        ready_aids: list[str] = []
 
-        if len(train_ex) < self.min_train_rows or len(np.unique(y_tr)) < 2:
-            return ForecastOutput(
-                forecast_id=fid,
-                asset_id=asset_id,
-                target=target,
-                as_of=as_of_dt,
-                target_period=target_period,
-                abstained=True,
-                abstain_reason=f"insufficient_historical_training_rows:{len(train_ex)}<{self.min_train_rows}",
-                probability=None,
-                raw_probability=None,
-                base_rate=round(base_rate, 4),
-                uncertainty_halfwidth=None,
-                model_used="abstained",
-                calibration_method="none",
-                blend_kept=False,
-                backtest_brier_stats=None,
-                backtest_brier_baseline=None,
-                backtest_brier_blended=None,
-                n_train_examples=len(train_ex),
-                evidence_span_ids=snapshot.evidence_span_ids,
-            )
+        for aid in asset_ids:
+            snap = snapshots[aid]
+            fid = f"FC_{target}_{aid}_{as_of_dt.strftime('%Y%m%d')}"
+            if snap.thin_evidence_reasons:
+                results[aid] = self._abstained_output(
+                    fid=fid,
+                    asset_id=aid,
+                    target=target,
+                    as_of_dt=as_of_dt,
+                    target_period=target_period,
+                    reason="; ".join(snap.thin_evidence_reasons),
+                    base_rate=base_rate,
+                    n_train=len(train_ex),
+                    evidence_span_ids=snap.evidence_span_ids,
+                )
+            elif len(train_ex) < self.min_train_rows or len(np.unique(y_tr)) < 2:
+                results[aid] = self._abstained_output(
+                    fid=fid,
+                    asset_id=aid,
+                    target=target,
+                    as_of_dt=as_of_dt,
+                    target_period=target_period,
+                    reason=f"insufficient_historical_training_rows:{len(train_ex)}<{self.min_train_rows}",
+                    base_rate=base_rate,
+                    n_train=len(train_ex),
+                    evidence_span_ids=snap.evidence_span_ids,
+                )
+            else:
+                ready_aids.append(aid)
+
+        if not ready_aids:
+            return results
 
         (
             y_oof,
@@ -365,27 +392,21 @@ class CalibratedStatForecaster:
         ) = self._collect_walk_forward(train_ex)
 
         if not y_oof:
-            return ForecastOutput(
-                forecast_id=fid,
-                asset_id=asset_id,
-                target=target,
-                as_of=as_of_dt,
-                target_period=target_period,
-                abstained=True,
-                abstain_reason="insufficient_walk_forward_folds",
-                probability=None,
-                raw_probability=None,
-                base_rate=round(base_rate, 4),
-                uncertainty_halfwidth=None,
-                model_used="abstained",
-                calibration_method="none",
-                blend_kept=False,
-                backtest_brier_stats=None,
-                backtest_brier_baseline=None,
-                backtest_brier_blended=None,
-                n_train_examples=len(train_ex),
-                evidence_span_ids=snapshot.evidence_span_ids,
-            )
+            for aid in ready_aids:
+                snap = snapshots[aid]
+                fid = f"FC_{target}_{aid}_{as_of_dt.strftime('%Y%m%d')}"
+                results[aid] = self._abstained_output(
+                    fid=fid,
+                    asset_id=aid,
+                    target=target,
+                    as_of_dt=as_of_dt,
+                    target_period=target_period,
+                    reason="insufficient_walk_forward_folds",
+                    base_rate=base_rate,
+                    n_train=len(train_ex),
+                    evidence_span_ids=snap.evidence_span_ids,
+                )
+            return results
 
         b_base = round(brier_score(y_oof, p_base_oof), 6)
         b_stat = round(brier_score(y_oof, p_stat_oof), 6)
@@ -394,12 +415,12 @@ class CalibratedStatForecaster:
 
         if use_blend:
             X_tr = np.vstack([ex.snapshot.to_blended_vector() for ex in train_ex])
-            X_te = snapshot.to_blended_vector().reshape(1, -1)
+            X_te = np.vstack([snapshots[aid].to_blended_vector() for aid in ready_aids])
             oof_raw = np.array(oof_raw_blend, dtype=float)
             model_used: Literal["stats_only", "stats_plus_llm_blend"] = "stats_plus_llm_blend"
         else:
             X_tr = np.vstack([ex.snapshot.to_stat_vector() for ex in train_ex])
-            X_te = snapshot.to_stat_vector().reshape(1, -1)
+            X_te = np.vstack([snapshots[aid].to_stat_vector() for aid in ready_aids])
             oof_raw = np.array(oof_raw_stat, dtype=float)
             model_used = "stats_only"
 
@@ -413,27 +434,51 @@ class CalibratedStatForecaster:
             base_rate,
             self.shrinkage_k,
         )
-        prob = round(float(cal_te[0]), 4)
         halfwidth = round(float(np.clip(np.sqrt(b_stat) * 0.5, 0.04, 0.35)), 4)
 
-        return ForecastOutput(
-            forecast_id=fid,
-            asset_id=asset_id,
+        for idx, aid in enumerate(ready_aids):
+            snap = snapshots[aid]
+            fid = f"FC_{target}_{aid}_{as_of_dt.strftime('%Y%m%d')}"
+            results[aid] = ForecastOutput(
+                forecast_id=fid,
+                asset_id=aid,
+                target=target,
+                as_of=as_of_dt,
+                target_period=target_period,
+                abstained=False,
+                abstain_reason=None,
+                probability=round(float(cal_te[idx]), 4),
+                raw_probability=round(float(raw_te[idx]), 4),
+                base_rate=round(base_rate, 4),
+                uncertainty_halfwidth=halfwidth,
+                model_used=model_used,
+                calibration_method=cal_method,
+                blend_kept=use_blend,
+                backtest_brier_stats=b_stat,
+                backtest_brier_baseline=b_base,
+                backtest_brier_blended=b_blend,
+                n_train_examples=len(train_ex),
+                evidence_span_ids=snap.evidence_span_ids,
+            )
+        return results
+
+    def predict_asset(
+        self,
+        store: PointInTimeDataStore,
+        asset_id: str,
+        *,
+        as_of: datetime | str,
+        target: TargetName = "REV_YOY_GT_10",
+        target_period: str = "NEXT_Q",
+        llm_signal: LLMFeatureSignal | None = None,
+    ) -> ForecastOutput:
+        """Generate a calibrated point-in-time forecast for asset_id, abstaining if evidence is thin."""
+        llm_map = {asset_id: llm_signal} if llm_signal is not None else None
+        return self.predict_batch(
+            store,
+            [asset_id],
+            as_of=as_of,
             target=target,
-            as_of=as_of_dt,
             target_period=target_period,
-            abstained=False,
-            abstain_reason=None,
-            probability=prob,
-            raw_probability=round(float(raw_te[0]), 4),
-            base_rate=round(base_rate, 4),
-            uncertainty_halfwidth=halfwidth,
-            model_used=model_used,
-            calibration_method=cal_method,
-            blend_kept=use_blend,
-            backtest_brier_stats=b_stat,
-            backtest_brier_baseline=b_base,
-            backtest_brier_blended=b_blend,
-            n_train_examples=len(train_ex),
-            evidence_span_ids=snapshot.evidence_span_ids,
-        )
+            llm_signals=llm_map,
+        )[asset_id]
