@@ -1,0 +1,24 @@
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.pytest_cache/
+.mypy_cache/
+.ruff_cache/
+.venv/
+venv/
+
+# Node / Next.js
+node_modules/
+.next/
+out/
+
+# Local runtime & secrets
+.env
+.cache/
+*.db
+*.sqlite3
+
+# Generated artifacts
+runs/*
+!runs/.gitkeep

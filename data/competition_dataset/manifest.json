@@ -1,0 +1,9 @@
+{
+  "dataset_version": "comp-in-v1.0",
+  "cutoff_at": "2026-06-30T23:59:59+05:30",
+  "sealed_after_at": "2026-08-31T23:59:59+05:30",
+  "is_anonymised": true,
+  "currency": "INR",
+  "unit_scale": "Crores",
+  "seed": 42
+}
