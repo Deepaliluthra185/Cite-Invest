@@ -36,6 +36,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [proofOpen, setProofOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [tourKey, setTourKey] = useState(0);
   const [liveMode, setLiveMode] = useState(false);
   const [liveQuote, setLiveQuote] = useState<{ ticker: string; last_price: number | null; offline_fallback: boolean; error: string | null } | null>(null);
   const [liveQuoteLoading, setLiveQuoteLoading] = useState(false);
@@ -164,7 +165,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
             </button>
             <button
               type="button"
-              onClick={() => setTourOpen(true)}
+              onClick={() => { setTourKey((k) => k + 1); setTourOpen(true); }}
               className="hidden sm:inline-flex px-2.5 py-1.5 text-[11px] font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer"
             >
               Take a 30s Tour
@@ -258,7 +259,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
 
       <ProofMetricsDrawer open={proofOpen} onClose={() => setProofOpen(false)} />
       <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
-      <SpotlightTour open={tourOpen} onClose={() => setTourOpen(false)} />
+      <SpotlightTour key={tourKey} open={tourOpen} onClose={() => setTourOpen(false)} />
     </div>
   );
 }
