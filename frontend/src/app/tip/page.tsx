@@ -61,6 +61,7 @@ function CheckTipInner() {
   const [baseVol, setBaseVol] = useState(10);
   const [report, setReport] = useState<TipReport | null>(null);
   const [quarantineOpen, setQuarantineOpen] = useState(false);
+  const [tracedClaimId, setTracedClaimId] = useState<string | null>(null);
   const [docDrawer, setDocDrawer] = useState<{
     docs: DocumentRecord[];
     span: TextSpan | null;
@@ -115,17 +116,17 @@ function CheckTipInner() {
 
   const copy = TIP_UI_COPY[lang];
   let stampLabel = copy.unverifiableStamp;
-  let stampClass = "muted-text";
+  let stampStatus: "Supported" | "Contradicted" | "Unverifiable" = "Unverifiable";
   if (report) {
     if (report.pump_signal.contradicted_claims > 0) {
       stampLabel = copy.contradictedStamp;
-      stampClass = "danger-text";
+      stampStatus = "Contradicted";
     } else if (
       report.pump_signal.supported_claims > 0 &&
       report.pump_signal.unverifiable_claims === 0
     ) {
       stampLabel = copy.verifiedStamp;
-      stampClass = "text-[var(--fg)]";
+      stampStatus = "Supported";
     }
   }
 
@@ -235,10 +236,10 @@ function CheckTipInner() {
         <div className="space-y-6">
           {/* Editorial Verdict Stamp + Social Pump Risk Meter */}
           <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            <div className="hairline-border p-5 space-y-2">
+            <div className="hairline-border p-5 space-y-3">
               <div className="text-[10px] font-mono-num uppercase muted-text">Filing Verdict</div>
-              <div className={`font-serif-prose text-2xl font-medium ${stampClass}`}>
-                {stampLabel}
+              <div className="pt-0.5">
+                <StatusMark status={stampStatus} text={stampLabel} verdictStamp />
               </div>
               <div className="text-xs font-mono-num muted-text pt-1">
                 ■ {report.pump_signal.supported_claims} Supported · ✕{" "}
@@ -291,7 +292,11 @@ function CheckTipInner() {
 
             <div className="space-y-3">
               {report.claims.map((row) => (
-                <div key={row.claim.claim_id} className="hairline-border p-4 space-y-2">
+                <div
+                  key={row.claim.claim_id}
+                  data-traced={tracedClaimId === row.claim.claim_id}
+                  className="evidence-trace-box hairline-border p-4 space-y-2"
+                >
                   <div className="flex flex-wrap items-center justify-between gap-2">
                     <StatusMark status={row.verification.status} />
                     <div className="flex items-center gap-2 text-[11px] font-mono-num muted-text">
@@ -302,7 +307,7 @@ function CheckTipInner() {
                     </div>
                   </div>
 
-                  <p className="font-serif-prose text-base">{row.claim.text}</p>
+                  <p className="font-serif-prose italic text-base">&ldquo;{row.claim.text}&rdquo;</p>
 
                   {row.evidence_snippet ? (
                     <div className="pt-2 hairline-t flex flex-wrap items-center justify-between gap-2 text-xs">
@@ -312,13 +317,15 @@ function CheckTipInner() {
                       {row.source_doc_id && row.verification.supporting_span_ids[0] && (
                         <button
                           type="button"
+                          onMouseEnter={() => setTracedClaimId(row.claim.claim_id)}
+                          onMouseLeave={() => setTracedClaimId(null)}
                           onClick={() =>
                             openFilingSpan(
                               row.source_doc_id as string,
                               row.verification.supporting_span_ids[0]
                             )
                           }
-                          className="font-mono-num text-[11px] px-2 py-0.5 hairline-border hover:bg-[var(--fg)] hover:text-[var(--bg)] cursor-pointer shrink-0"
+                          className="evidence-pill font-mono-num text-[11px] px-2 py-0.5 hairline-border cursor-pointer shrink-0"
                         >
                           [Filing p.1 ■]
                         </button>

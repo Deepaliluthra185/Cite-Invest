@@ -3,12 +3,21 @@
 import React, { useEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import Link from "next/link";
-import { apiGet, AssetSummaryRow, LanguageCode, RedFlagItem } from "@/lib/api";
+import {
+  apiGet,
+  AssetSummaryRow,
+  DocumentRecord,
+  LanguageCode,
+  RedFlagItem,
+  TextSpan,
+} from "@/lib/api";
 import {
   buildAssetThesisSummary,
   LANGUAGE_OPTIONS,
   RED_FLAG_LABELS,
 } from "@/lib/i18n";
+import { StatusMark } from "@/components/StatusMark";
+import { PdfSpanViewer } from "@/components/PdfSpanViewer";
 
 export default function ResearchHomePage() {
   const router = useRouter();
@@ -18,6 +27,11 @@ export default function ResearchHomePage() {
   const [assets, setAssets] = useState<AssetSummaryRow[]>([]);
   const [flagsByAsset, setFlagsByAsset] = useState<Record<string, RedFlagItem[]>>({});
   const [selectedIdx, setSelectedIdx] = useState(0);
+  const [tracedAssetId, setTracedAssetId] = useState<string | null>(null);
+  const [viewerData, setViewerData] = useState<{
+    docs: DocumentRecord[];
+    span: TextSpan | null;
+  } | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const inputRef = useRef<HTMLInputElement | null>(null);
@@ -59,6 +73,10 @@ export default function ResearchHomePage() {
 
   useEffect(() => {
     const onKey = (e: KeyboardEvent) => {
+      if (viewerData && e.key === "Escape") {
+        setViewerData(null);
+        return;
+      }
       if (document.activeElement === inputRef.current) return;
       if (e.key === "/") {
         e.preventDefault();
@@ -75,7 +93,7 @@ export default function ResearchHomePage() {
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
-  }, [filtered, selectedIdx, router]);
+  }, [filtered, selectedIdx, router, viewerData]);
 
   const handleSearchSubmit = (e: React.FormEvent) => {
     e.preventDefault();
@@ -95,74 +113,62 @@ export default function ResearchHomePage() {
     }
   };
 
+  const openFilingViewer = async (row: AssetSummaryRow) => {
+    const period = row.latest_period || "FY26_Q4";
+    const docId = `DOC_${row.asset_id}_${period}_FIN`;
+    const spanId = `SPAN_${row.asset_id}_${period}_REV`;
+    try {
+      const res = await apiGet<{ document: DocumentRecord; spans: TextSpan[] }>(
+        `/api/documents/${encodeURIComponent(docId)}`
+      );
+      const sp = res.spans.find((s) => s.span_id === spanId) ?? res.spans[0] ?? null;
+      setViewerData({ docs: [res.document], span: sp });
+    } catch {
+      router.push(`/company/${row.asset_id}`);
+    }
+  };
+
+  const leadAsset = filtered[0] ?? null;
+  const secondaryAssets = filtered.slice(1);
+
+  const renderAssetBadge = (row: AssetSummaryRow, isVerdict = false) => {
+    const probPct = row.forecast_prob !== null ? Math.round(row.forecast_prob * 100) : null;
+    if (row.abstained || probPct === null) {
+      return (
+        <StatusMark
+          status="Unverifiable"
+          text="Holding Cash — Insufficient Evidence"
+          verdictStamp={isVerdict}
+        />
+      );
+    }
+    return (
+      <StatusMark
+        status="Supported"
+        text={`${probPct}% Probability`}
+        verdictStamp={isVerdict}
+      />
+    );
+  };
+
   return (
-    <div className="max-w-6xl mx-auto px-6 py-10 space-y-10">
-      {/* Intro & Guided Demo Strip */}
-      <section className="space-y-6">
-        <div className="space-y-2 max-w-3xl">
-          <h1 className="font-serif-prose text-3xl sm:text-4xl font-medium tracking-tight">
-            Evidence-First Equity Research
-          </h1>
-          <p className="font-serif-prose text-base sm:text-lg muted-text">
-            Every claim links to an exact filing span; every probability is calibrated against
-            historical base rates. Educational research only.
-          </p>
+    <div className="max-w-6xl mx-auto px-6 py-8 space-y-8">
+      {/* Broadsheet Masthead & Controls */}
+      <section className="space-y-5 pb-6 hairline-b">
+        <div className="flex flex-wrap items-baseline justify-between gap-2">
+          <div>
+            <div className="text-[10px] font-mono-num uppercase tracking-widest muted-text">
+              Research Desk · Point-in-Time Verified Filings
+            </div>
+            <h1 className="font-serif-prose text-3xl sm:text-4xl font-medium tracking-tight mt-1">
+              Evidence-First Equity Research
+            </h1>
+          </div>
+          <div className="text-[11px] font-mono-num muted-text">
+            {assets.length} Anonymised Assets · Zero Advisory Language
+          </div>
         </div>
 
-        {/* 3 Guided Demo Preset Cards */}
-        <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
-          <Link
-            href="/company/ASSET_01"
-            className="hairline-border p-5 hover:bg-[var(--highlight-bg)] transition-colors space-y-2 block"
-          >
-            <div className="text-[10px] font-mono-num uppercase muted-text">
-              Demo 01 · Filing Research
-            </div>
-            <div className="font-serif-prose text-lg font-medium">
-              Inspect a Verified Company (ASSET_01)
-            </div>
-            <p className="text-xs muted-text">
-              Read the Bull vs. Bear debate, Judge&apos;s takeaway, and click any [Filing ■] pill
-              to jump into the source PDF.
-            </p>
-          </Link>
-
-          <Link
-            href="/tip?preset=pump"
-            className="hairline-border p-5 hover:bg-[var(--highlight-bg)] transition-colors space-y-2 block"
-          >
-            <div className="text-[10px] font-mono-num uppercase muted-text">
-              Demo 02 · Rumor Defense
-            </div>
-            <div className="font-serif-prose text-lg font-medium">
-              Verify a Suspicious WhatsApp Tip
-            </div>
-            <p className="text-xs muted-text">
-              Test a viral stock tip with embedded prompt injection and see filings expose false
-              claims.
-            </p>
-          </Link>
-
-          <Link
-            href="/portfolio?shock=crude"
-            className="hairline-border p-5 hover:bg-[var(--highlight-bg)] transition-colors space-y-2 block"
-          >
-            <div className="text-[10px] font-mono-num uppercase muted-text">
-              Demo 03 · Risk &amp; Shock
-            </div>
-            <div className="font-serif-prose text-lg font-medium">
-              Simulate a Crude Oil Market Shock
-            </div>
-            <p className="text-xs muted-text">
-              Inspect rule-based fractional Kelly cash reserves and trigger a zero-LLM shock
-              rebalance.
-            </p>
-          </Link>
-        </div>
-      </section>
-
-      {/* Search, Filters & Inline Language Switcher */}
-      <section className="space-y-4">
         <div className="flex flex-wrap items-center justify-between gap-3">
           <form onSubmit={handleSearchSubmit} className="flex flex-1 min-w-[260px] gap-2">
             <input
@@ -173,7 +179,7 @@ export default function ResearchHomePage() {
                 setQuery(e.target.value);
                 setSelectedIdx(0);
               }}
-              placeholder="Search ASSET_01..ASSET_10, sector, or paste a long tip…"
+              placeholder="Search ASSET_01..ASSET_10, sector, or paste a WhatsApp tip…"
               aria-label="Search companies or paste a tip"
               className="flex-1 hairline-border bg-[var(--bg)] px-3 py-2 text-sm focus:outline-none focus:border-[var(--fg)]"
             />
@@ -206,7 +212,12 @@ export default function ResearchHomePage() {
               ))}
             </div>
 
-            <div className="flex hairline-border text-xs font-mono-num" role="group" aria-label="Summary language">
+            <div
+              data-tour="language-toggle"
+              className="flex hairline-border text-xs font-mono-num bg-[var(--bg)]"
+              role="group"
+              aria-label="Summary language"
+            >
               {LANGUAGE_OPTIONS.map((l) => (
                 <button
                   key={l.code}
@@ -224,88 +235,259 @@ export default function ResearchHomePage() {
             </div>
           </div>
         </div>
+      </section>
 
-        {error && (
-          <div className="p-4 hairline-border danger-text text-xs font-mono-num">{error}</div>
-        )}
+      {error && (
+        <div className="p-4 hairline-border danger-text text-xs font-mono-num">{error}</div>
+      )}
 
-        {loading ? (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {Array.from({ length: 4 }).map((_, i) => (
-              <div key={i} className="h-52 hairline-border bg-[var(--surface-subtle)]" />
-            ))}
+      {loading ? (
+        <div className="grid grid-cols-1 lg:grid-cols-12 hairline-border">
+          <div className="lg:col-span-7 h-72 hairline-r bg-[var(--surface-subtle)]" />
+          <div className="lg:col-span-5 h-72 bg-[var(--surface-subtle)]" />
+        </div>
+      ) : (
+        /* ASYMMETRIC SWISS BROADSHEET GRID (1px hairline divisions, no generic SaaS cards) */
+        <div className="hairline-border">
+          {/* Top Broadsheet Row: 7/12 Lead Filing Brief + 5/12 Guided Desk Dispatches */}
+          <div className="grid grid-cols-1 lg:grid-cols-12 hairline-b">
+            {/* Lead Story: Featured Asset */}
+            <div className="lg:col-span-7 p-6 sm:p-7 lg:border-r border-[var(--border)] flex flex-col justify-between space-y-5">
+              {leadAsset ? (
+                (() => {
+                  const leadFlags = flagsByAsset[leadAsset.asset_id] || [];
+                  const hasSevere = leadFlags.some(
+                    (f) => f.severity === "critical" || f.severity === "high"
+                  );
+                  const thesis = buildAssetThesisSummary(leadAsset, leadFlags, lang);
+
+                  return (
+                    <>
+                      <div className="space-y-4">
+                        <div className="flex flex-wrap items-center justify-between gap-2">
+                          <span className="font-mono-num text-[11px] uppercase tracking-wider muted-text">
+                            Lead Filing Brief · {leadAsset.asset_id} · {leadAsset.sector}
+                          </span>
+                          <span className="font-mono-num text-[11px] muted-text">
+                            {leadAsset.latest_period ?? "—"}
+                          </span>
+                        </div>
+
+                        {leadFlags.length > 0 && (
+                          <div
+                            className={`py-2 px-3 hairline-border text-xs font-mono-num flex items-center justify-between ${
+                              hasSevere ? "danger-text" : "muted-text"
+                            }`}
+                          >
+                            <span>
+                              ✕ {leadFlags.length} Flag:{" "}
+                              {RED_FLAG_LABELS[leadFlags[0].category] || leadFlags[0].category}
+                            </span>
+                            <span className="uppercase">{leadFlags[0].severity}</span>
+                          </div>
+                        )}
+
+                        <div
+                          data-tour="thesis-verdict"
+                          data-traced={tracedAssetId === leadAsset.asset_id}
+                          className="evidence-trace-box p-3 -mx-3 space-y-3"
+                        >
+                          <div className="flex flex-wrap items-center justify-between gap-3">
+                            <h2 className="font-serif-prose text-2xl sm:text-3xl font-medium">
+                              <Link href={`/company/${leadAsset.asset_id}`} className="hover:underline">
+                                {leadAsset.display_name}
+                              </Link>
+                            </h2>
+                            {renderAssetBadge(leadAsset, true)}
+                          </div>
+
+                          <p className="font-serif-prose italic text-base sm:text-lg leading-relaxed">
+                            &ldquo;{thesis}&rdquo;
+                          </p>
+
+                          <div className="flex flex-wrap items-center gap-2 pt-1">
+                            <button
+                              type="button"
+                              data-tour="citation-pill"
+                              onMouseEnter={() => setTracedAssetId(leadAsset.asset_id)}
+                              onMouseLeave={() => setTracedAssetId(null)}
+                              onFocus={() => setTracedAssetId(leadAsset.asset_id)}
+                              onBlur={() => setTracedAssetId(null)}
+                              onClick={() => openFilingViewer(leadAsset)}
+                              className="evidence-pill font-mono-num text-[11px] px-2.5 py-1 hairline-border cursor-pointer"
+                            >
+                              [Filing p.1 ■]
+                            </button>
+                            <span className="text-[11px] font-mono-num muted-text">
+                              Click to inspect highlighted filing span
+                            </span>
+                          </div>
+                        </div>
+                      </div>
+
+                      <div className="pt-4 hairline-t flex flex-wrap items-center justify-between gap-4">
+                        <div className="grid grid-cols-4 gap-5 text-xs font-mono-num">
+                          <div>
+                            <div className="muted-text text-[10px]">REVENUE</div>
+                            <div className="font-semibold">
+                              {leadAsset.revenue_cr !== null
+                                ? `₹${leadAsset.revenue_cr.toFixed(0)} Cr`
+                                : "—"}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="muted-text text-[10px]">YOY</div>
+                            <div className="font-semibold">
+                              {leadAsset.rev_yoy_pct !== null
+                                ? `${leadAsset.rev_yoy_pct.toFixed(1)}%`
+                                : "—"}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="muted-text text-[10px]">EBITDA</div>
+                            <div className="font-semibold">
+                              {leadAsset.ebitda_margin_pct !== null
+                                ? `${leadAsset.ebitda_margin_pct.toFixed(1)}%`
+                                : "—"}
+                            </div>
+                          </div>
+                          <div>
+                            <div className="muted-text text-[10px]">P/E TTM</div>
+                            <div className="font-semibold">
+                              {leadAsset.pe_ttm !== null ? `${leadAsset.pe_ttm.toFixed(1)}x` : "—"}
+                            </div>
+                          </div>
+                        </div>
+
+                        <Link
+                          href={`/company/${leadAsset.asset_id}`}
+                          className="font-mono-num text-xs underline font-semibold"
+                        >
+                          Open Full Report →
+                        </Link>
+                      </div>
+                    </>
+                  );
+                })()
+              ) : (
+                <div className="text-xs font-mono-num muted-text py-10">
+                  No matching assets for current filter.
+                </div>
+              )}
+            </div>
+
+            {/* Right 5/12 Column: Guided Desk Dispatches */}
+            <aside className="lg:col-span-5 flex flex-col divide-y divide-[var(--border)] border-t lg:border-t-0 border-[var(--border)]">
+              <div className="px-5 py-3 bg-[var(--surface-subtle)] text-[10px] font-mono-num uppercase tracking-widest muted-text">
+                Guided Walkthrough Presets
+              </div>
+
+              <Link
+                href="/company/ASSET_01"
+                className="p-5 hover:bg-[var(--highlight-bg)] transition-colors space-y-1.5 block flex-1"
+              >
+                <div className="text-[10px] font-mono-num uppercase muted-text">
+                  01 · Verified Filing Desk
+                </div>
+                <div className="font-serif-prose text-lg font-medium">
+                  Inspect a Verified Company (ASSET_01) →
+                </div>
+                <p className="text-xs muted-text">
+                  Bull vs. Bear debate, Judge&apos;s takeaway, and click-to-verify PDF spans.
+                </p>
+              </Link>
+
+              <Link
+                href="/tip?preset=pump"
+                className="p-5 hover:bg-[var(--highlight-bg)] transition-colors space-y-1.5 block flex-1"
+              >
+                <div className="text-[10px] font-mono-num uppercase muted-text">
+                  02 · Rumor &amp; Injection Defense
+                </div>
+                <div className="font-serif-prose text-lg font-medium">
+                  Verify a Suspicious WhatsApp Tip →
+                </div>
+                <p className="text-xs muted-text">
+                  Quarantine prompt injections and test viral claims against Tier-1 filings.
+                </p>
+              </Link>
+
+              <Link
+                href="/portfolio?shock=crude"
+                className="p-5 hover:bg-[var(--highlight-bg)] transition-colors space-y-1.5 block flex-1"
+              >
+                <div className="text-[10px] font-mono-num uppercase muted-text">
+                  03 · Deterministic Risk Engine
+                </div>
+                <div className="font-serif-prose text-lg font-medium">
+                  Simulate a Crude Oil Market Shock →
+                </div>
+                <p className="text-xs muted-text">
+                  Inspect fractional Kelly cash reserves and trigger a zero-LLM shock replay.
+                </p>
+              </Link>
+            </aside>
           </div>
-        ) : (
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-5">
-            {filtered.map((row, idx) => {
-              const flags = flagsByAsset[row.asset_id] || [];
-              const hasSevereFlag = flags.some(
-                (f) => f.severity === "critical" || f.severity === "high"
-              );
-              const probPct =
-                row.forecast_prob !== null ? Math.round(row.forecast_prob * 100) : null;
-              const thesis = buildAssetThesisSummary(row, flags, lang);
 
-              return (
-                <article
-                  key={row.asset_id}
-                  data-selected={idx === selectedIdx}
-                  className={`hairline-border flex flex-col justify-between transition-colors ${
-                    idx === selectedIdx ? "bg-[var(--highlight-bg)]" : "bg-[var(--bg)]"
-                  }`}
-                >
-                  {/* Red-Flag Banner if scan_red_flags flagged any of the 5 risk categories */}
-                  {flags.length > 0 && (
-                    <div
-                      className={`px-5 py-2.5 hairline-b text-xs font-mono-num flex items-center justify-between gap-2 ${
-                        hasSevereFlag ? "danger-text" : "muted-text"
-                      }`}
-                    >
-                      <span className="font-semibold">
-                        ✕ {flags.length} Red Flag{flags.length > 1 ? "s" : ""}:{" "}
-                        {flags
-                          .map((f) => RED_FLAG_LABELS[f.category] || f.category)
-                          .slice(0, 2)
-                          .join(" · ")}
-                      </span>
-                      <span className="shrink-0 uppercase">{flags[0].severity}</span>
-                    </div>
-                  )}
+          {/* Broadsheet Remaining Assets Grid (2-column hairline matrix) */}
+          {secondaryAssets.length > 0 && (
+            <div className="grid grid-cols-1 md:grid-cols-2">
+              {secondaryAssets.map((row, sIdx) => {
+                const realIdx = sIdx + 1;
+                const flags = flagsByAsset[row.asset_id] || [];
+                const hasSevere = flags.some(
+                  (f) => f.severity === "critical" || f.severity === "high"
+                );
+                const thesis = buildAssetThesisSummary(row, flags, lang);
+                const isRightCol = sIdx % 2 === 1;
 
-                  <div className="p-5 space-y-4 flex-1 flex flex-col justify-between">
+                return (
+                  <article
+                    key={row.asset_id}
+                    data-selected={realIdx === selectedIdx}
+                    data-traced={tracedAssetId === row.asset_id}
+                    className={`evidence-trace-box p-6 flex flex-col justify-between space-y-4 border-b border-[var(--border)] ${
+                      !isRightCol ? "md:border-r border-[var(--border)]" : ""
+                    } ${realIdx === selectedIdx ? "bg-[var(--highlight-bg)]" : ""}`}
+                  >
                     <div className="space-y-3">
-                      {/* Header: Name & Conviction Badge */}
+                      {flags.length > 0 && (
+                        <div
+                          className={`pb-2 hairline-b text-[11px] font-mono-num flex items-center justify-between gap-2 ${
+                            hasSevere ? "danger-text font-semibold" : "muted-text"
+                          }`}
+                        >
+                          <span>
+                            ✕ {flags.length} Red Flag{flags.length > 1 ? "s" : ""}:{" "}
+                            {flags
+                              .map((f) => RED_FLAG_LABELS[f.category] || f.category)
+                              .slice(0, 2)
+                              .join(" · ")}
+                          </span>
+                          <span className="uppercase">{flags[0].severity}</span>
+                        </div>
+                      )}
+
                       <div className="flex items-start justify-between gap-3">
                         <div>
                           <div className="font-mono-num text-[11px] muted-text">
                             {row.asset_id} · {row.sector} · {row.latest_period ?? "—"}
                           </div>
-                          <h2 className="font-serif-prose text-xl font-medium mt-0.5">
+                          <h3 className="font-serif-prose text-xl font-medium mt-0.5">
                             <Link href={`/company/${row.asset_id}`} className="hover:underline">
                               {row.display_name}
                             </Link>
-                          </h2>
+                          </h3>
                         </div>
-
-                        {row.abstained || probPct === null ? (
-                          <span className="hairline-border px-2.5 py-1 text-[11px] font-mono-num muted-text shrink-0">
-                            □ Holding Cash — Insufficient Filing Evidence
-                          </span>
-                        ) : (
-                          <span className="hairline-border px-2.5 py-1 text-xs font-mono-num font-semibold shrink-0">
-                            ■ {probPct}% Probability
-                          </span>
-                        )}
+                        {renderAssetBadge(row, false)}
                       </div>
 
-                      {/* Plain-English 2-sentence thesis summary */}
-                      <p className="font-serif-prose text-sm leading-relaxed text-[var(--fg)]">
-                        {thesis}
+                      <p className="font-serif-prose italic text-sm leading-relaxed">
+                        &ldquo;{thesis}&rdquo;
                       </p>
                     </div>
 
-                    {/* Clean 4-metric tabular row + open action */}
-                    <div className="pt-3 hairline-t flex items-center justify-between gap-4">
+                    <div className="pt-3 hairline-t flex flex-wrap items-center justify-between gap-3">
                       <div className="grid grid-cols-4 gap-3 text-[11px] font-mono-num flex-1">
                         <div>
                           <div className="muted-text text-[10px]">REV</div>
@@ -329,20 +511,59 @@ export default function ResearchHomePage() {
                         </div>
                       </div>
 
-                      <Link
-                        href={`/company/${row.asset_id}`}
-                        className="text-xs font-mono-num underline shrink-0"
-                      >
-                        Read Report →
-                      </Link>
+                      <div className="flex items-center gap-2 shrink-0">
+                        <button
+                          type="button"
+                          onMouseEnter={() => setTracedAssetId(row.asset_id)}
+                          onMouseLeave={() => setTracedAssetId(null)}
+                          onClick={() => openFilingViewer(row)}
+                          className="evidence-pill font-mono-num text-[11px] px-2 py-0.5 hairline-border cursor-pointer"
+                        >
+                          [Filing p.1 ■]
+                        </button>
+                        <Link
+                          href={`/company/${row.asset_id}`}
+                          className="text-xs font-mono-num underline"
+                        >
+                          Report →
+                        </Link>
+                      </div>
                     </div>
-                  </div>
-                </article>
-              );
-            })}
+                  </article>
+                );
+              })}
+            </div>
+          )}
+        </div>
+      )}
+
+      {/* Slide-over Source Span Viewer Modal from Home pills */}
+      {viewerData && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/30"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Source Filing Viewer"
+        >
+          <div className="w-full max-w-2xl h-full bg-[var(--bg)] text-[var(--fg)] hairline-l flex flex-col">
+            <div className="px-4 py-3 hairline-b flex items-center justify-between">
+              <span className="font-mono-num text-xs font-semibold">
+                SOURCE FILING {viewerData.span ? `· ${viewerData.span.span_id}` : ""}
+              </span>
+              <button
+                type="button"
+                onClick={() => setViewerData(null)}
+                className="hairline-border px-2.5 py-1 text-xs font-mono-num cursor-pointer"
+              >
+                Close [Esc]
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              <PdfSpanViewer documents={viewerData.docs} selectedSpan={viewerData.span} />
+            </div>
           </div>
-        )}
-      </section>
+        </div>
+      )}
     </div>
   );
 }

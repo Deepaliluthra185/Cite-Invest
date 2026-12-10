@@ -21,6 +21,7 @@ export default function CompanyReportPage() {
   const [lang, setLang] = useState<LanguageCode>("en");
   const [data, setData] = useState<CompanyReportPayload | null>(null);
   const [selectedSpan, setSelectedSpan] = useState<TextSpan | null>(null);
+  const [tracedSpanId, setTracedSpanId] = useState<string | null>(null);
   const [viewerOpen, setViewerOpen] = useState<boolean>(false);
   const [auditOpen, setAuditOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
@@ -92,9 +93,13 @@ export default function CompanyReportPage() {
           <button
             key={sid}
             type="button"
+            onMouseEnter={() => setTracedSpanId(sid)}
+            onMouseLeave={() => setTracedSpanId(null)}
+            onFocus={() => setTracedSpanId(sid)}
+            onBlur={() => setTracedSpanId(null)}
             onClick={() => openSpanViewer(sid)}
             title={`Inspect exact span ${sid}`}
-            className="font-mono-num text-[11px] px-2 py-0.5 hairline-border hover:bg-[var(--fg)] hover:text-[var(--bg)] transition-colors cursor-pointer"
+            className="evidence-pill font-mono-num text-[11px] px-2 py-0.5 hairline-border cursor-pointer"
           >
             [Filing p.{pg} ■]
           </button>
@@ -202,23 +207,32 @@ export default function CompanyReportPage() {
       )}
 
       {/* TOP LAYER: Plain-English Verdict Card */}
-      <section className="hairline-border p-6 space-y-4">
+      <section
+        data-traced={tracedSpanId !== null && data.debate.cited_span_ids.includes(tracedSpanId)}
+        className="evidence-trace-box hairline-border p-6 space-y-4"
+      >
         <div className="flex flex-wrap items-center justify-between gap-3">
           <div className="text-xs font-mono-num uppercase muted-text">
             {data.explained.heading} · As of {data.as_of.slice(0, 10)}
           </div>
           {fc.abstained || probPct === null ? (
-            <span className="hairline-border px-3 py-1 text-xs font-mono-num muted-text">
-              □ Holding Cash — Insufficient Filing Evidence ({fc.abstain_reason})
-            </span>
+            <StatusMark
+              status="Unverifiable"
+              text={`Holding Cash — ${fc.abstain_reason ?? "Insufficient Evidence"}`}
+              verdictStamp
+            />
           ) : (
-            <span className="hairline-border px-3 py-1 text-xs font-mono-num font-semibold">
-              ■ {probPct}% Probability (Next-Quarter &gt;10% YoY Revenue Growth)
-            </span>
+            <StatusMark
+              status="Supported"
+              text={`${probPct}% Probability (>10% YoY Growth)`}
+              verdictStamp
+            />
           )}
         </div>
 
-        <p className="font-serif-prose text-lg leading-relaxed">{data.explained.forecast_line}</p>
+        <p className="font-serif-prose italic text-lg leading-relaxed">
+          &ldquo;{data.explained.forecast_line}&rdquo;
+        </p>
 
         <div className="flex flex-wrap items-center justify-between gap-2 pt-2 hairline-t text-[11px] font-mono-num muted-text">
           <span>{data.explained.disclaimer}</span>
@@ -247,7 +261,11 @@ export default function CompanyReportPage() {
           ) : (
             <div className="space-y-4">
               {bullTurns.map((t, i) => (
-                <div key={i} className="space-y-1.5">
+                <div
+                  key={i}
+                  data-traced={tracedSpanId !== null && t.cited_span_ids.includes(tracedSpanId)}
+                  className="evidence-trace-box p-2 -mx-2 space-y-1.5"
+                >
                   <p className="font-serif-prose text-sm leading-relaxed">{t.statement}</p>
                   {renderSpanPills(t.cited_span_ids)}
                 </div>
