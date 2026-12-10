@@ -1,0 +1,118 @@
+@import "tailwindcss";
+
+:root {
+  --bg: #ffffff;
+  --fg: #0a0a0a;
+  --fg-muted: #6b6b6b;
+  --border: #e5e5e5;
+  --surface-subtle: #fafafa;
+  --accent-danger: #b00020;
+  --highlight-bg: #f0f0f0;
+  --font-serif: "Newsreader";
+  --font-sans: "IBM Plex Sans";
+  --font-mono: "IBM Plex Mono";
+}
+
+html.dark {
+  --bg: #0a0a0a;
+  --fg: #ffffff;
+  --fg-muted: #9a9a9a;
+  --border: #262626;
+  --surface-subtle: #121212;
+  --accent-danger: #b00020;
+  --highlight-bg: #1f1f1f;
+}
+
+* {
+  box-sizing: border-box;
+  border-radius: 2px;
+}
+
+html,
+body {
+  background-color: var(--bg);
+  color: var(--fg);
+  font-family: var(--font-sans), -apple-system, BlinkMacSystemFont, sans-serif;
+  font-feature-settings: "tnum" 1, "cv05" 1;
+  -webkit-font-smoothing: antialiased;
+  margin: 0;
+  padding: 0;
+}
+
+.font-serif-prose {
+  font-family: var(--font-serif), Georgia, serif;
+}
+
+.font-mono-num {
+  font-family: var(--font-mono), ui-monospace, SFMono-Regular, monospace;
+  font-variant-numeric: tabular-nums;
+}
+
+.tabular-nums {
+  font-variant-numeric: tabular-nums;
+}
+
+.hairline-border {
+  border: 1px solid var(--border);
+}
+
+.hairline-b {
+  border-bottom: 1px solid var(--border);
+}
+
+.hairline-t {
+  border-top: 1px solid var(--border);
+}
+
+.hairline-r {
+  border-right: 1px solid var(--border);
+}
+
+.hairline-l {
+  border-left: 1px solid var(--border);
+}
+
+.status-contradicted {
+  color: var(--accent-danger);
+  text-decoration: line-through;
+}
+
+.danger-text {
+  color: var(--accent-danger);
+}
+
+.muted-text {
+  color: var(--fg-muted);
+}
+
+/* Terminal-style sticky dense tables */
+table.terminal-table {
+  width: 100%;
+  border-collapse: collapse;
+  font-size: 13px;
+}
+
+table.terminal-table thead th {
+  position: sticky;
+  top: 0;
+  background-color: var(--bg);
+  color: var(--fg-muted);
+  border-bottom: 1px solid var(--fg);
+  padding: 6px 8px;
+  font-weight: 500;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  text-align: left;
+  z-index: 2;
+}
+
+table.terminal-table tbody td {
+  border-bottom: 1px solid var(--border);
+  padding: 6px 8px;
+  vertical-align: top;
+}
+
+table.terminal-table tbody tr[data-selected="true"] {
+  background-color: var(--highlight-bg);
+}

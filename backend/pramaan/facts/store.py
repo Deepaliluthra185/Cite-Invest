@@ -52,7 +52,10 @@ class FactStore:
 
     def __init__(self, db_path: Path | str | None = None, *, cutoff: datetime) -> None:
         self.cutoff = parse_ist_datetime(cutoff)
-        self._conn = sqlite3.connect(str(db_path) if db_path is not None else ":memory:")
+        self._conn = sqlite3.connect(
+            str(db_path) if db_path is not None else ":memory:",
+            check_same_thread=False,
+        )
         self._conn.row_factory = sqlite3.Row
         self._init_schema()
 

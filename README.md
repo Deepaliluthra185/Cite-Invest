@@ -35,6 +35,15 @@ python -m pytest tests/ -v
 
 # 3. Run the reproducible evaluation harness
 python eval/run_eval.py
+
+# 4. Start the backend API (http://localhost:8000)
+uvicorn pramaan.api.app:app --host 127.0.0.1 --port 8000
+
+# 5. Start the minimal black-and-white frontend (http://localhost:3000)
+cd frontend
+pnpm install
+pnpm run build
+pnpm run start
 ```
 
 ## Latest Measured Evaluation (`eval/results.md`)
