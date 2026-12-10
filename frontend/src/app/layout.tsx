@@ -3,7 +3,7 @@ import "./globals.css";
 import { AppShell } from "@/components/AppShell";
 
 export const metadata: Metadata = {
-  title: "PRAMAAN — Evidence-First Equity Research",
+  title: "Cite & Invest — Evidence-First Equity Research",
   description:
     "Point-in-time Indian market research, calibrated forecasting, and claim verification.",
 };

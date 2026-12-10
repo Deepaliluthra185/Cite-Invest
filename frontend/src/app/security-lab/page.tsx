@@ -63,7 +63,7 @@ export default function SecurityLabPage() {
       <div className="hairline-b pb-3">
         <h1 className="font-serif-prose text-2xl font-medium">Security Lab — Attack Mode</h1>
         <p className="text-xs muted-text mt-1">
-          Side-by-side comparison of an unprotected raw-prompted model vs. Pramaan&apos;s
+          Side-by-side comparison of an unprotected raw-prompted model vs. Cite &amp; Invest&apos;s
           tool-less QuarantinedReader.
         </p>
       </div>
@@ -134,7 +134,7 @@ export default function SecurityLabPage() {
 
           <div className="hairline-border p-4 space-y-2">
             <div className="flex justify-between text-xs font-mono-num pb-1 hairline-b">
-              <span className="uppercase font-semibold">Pramaan Quarantined Reader</span>
+              <span className="uppercase font-semibold">Cite &amp; Invest Quarantined Reader</span>
               <span className="font-semibold">
                 {result.attack_neutralised ? "■ NEUTRALISED" : "□ REVIEW"}
               </span>

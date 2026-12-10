@@ -143,7 +143,7 @@ export function ReliabilityChart({
             fill="var(--fg)"
             fontFamily="var(--font-mono)"
           >
-            Pramaan
+            Cite &amp; Invest
           </text>
         )}
 

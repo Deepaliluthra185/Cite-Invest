@@ -68,7 +68,7 @@ export default function MethodologyPage() {
           1. Core Principles
         </h2>
         <p>
-          Every quantitative claim in Pramaan is computed deterministically in Python from the
+          Every quantitative claim in Cite &amp; Invest is computed deterministically in Python from the
           versioned Fact Store and linked to an exact source span (`SPAN_*`) dated at or before the
           requested `as_of` timestamp. Sentences without Tier-1 or Tier-2 filing corroboration are
           flagged as Unverifiable (□) or Contradicted (✕) and excluded by the debate Judge.
@@ -99,7 +99,7 @@ export default function MethodologyPage() {
             with identical SHA-256 caching and strict schema validation.
           </li>
           <li>
-            <strong>Educational Tool Only</strong>: Pramaan never issues buy, sell, or target-price
+            <strong>Educational Tool Only</strong>: Cite &amp; Invest never issues buy, sell, or target-price
             recommendations.
           </li>
         </ul>

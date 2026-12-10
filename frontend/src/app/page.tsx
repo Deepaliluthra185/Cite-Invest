@@ -80,7 +80,7 @@ export default function HomePage() {
       {/* One-screen minimal landing hero */}
       <section className="space-y-4 pt-4">
         <div className="flex items-baseline justify-between flex-wrap gap-2">
-          <h1 className="font-serif-prose text-4xl tracking-tight font-medium">PRAMAAN</h1>
+          <h1 className="font-serif-prose text-4xl tracking-tight font-medium">Cite &amp; Invest</h1>
           <span className="font-mono-num text-[11px] muted-text">
             {health ? health.snapshot_label : "Loading manifest…"}
           </span>

@@ -54,9 +54,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <Link
             href="/"
             className="text-[11px] font-mono-num font-semibold tracking-widest py-2 px-1 hairline-b w-full text-center"
-            title="Pramaan Home"
+            title="Cite & Invest Home"
           >
-            PRM
+            C&amp;I
           </Link>
           <nav className="flex flex-col w-full mt-2">
             {NAV_ITEMS.map((item) => {
@@ -98,7 +98,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
         <header className="h-10 px-4 hairline-b flex items-center justify-between text-[11px] font-mono-num">
           <div className="flex items-center gap-3 truncate">
             <Link href="/" className="font-semibold tracking-wider text-[var(--fg)]">
-              PRAMAAN
+              CITE &amp; INVEST
             </Link>
             <span className="muted-text">/</span>
             <span className="muted-text truncate">

@@ -169,7 +169,7 @@ def create_app() -> FastAPI:
         bucket.append(now)
 
     app = FastAPI(
-        title="Pramaan Research API",
+        title="Cite & Invest Research API",
         version="0.1.0",
         description="Evidence-first, point-in-time Indian equity research engine",
         dependencies=[Depends(check_rate_limit)],
