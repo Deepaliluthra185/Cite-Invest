@@ -178,10 +178,15 @@ def create_app() -> FastAPI:
     app.add_middleware(
         CORSMiddleware,
         allow_origins=["http://localhost:3000", "http://127.0.0.1:3000"],
+        allow_origin_regex=r"https://.*\.embarko\.app",
         allow_credentials=False,
         allow_methods=["GET", "POST"],
         allow_headers=["*"],
     )
+
+    @app.get("/")
+    async def root() -> dict[str, str]:
+        return {"service": "cite-invest-api", "status": "ok", "health": "/api/health"}
 
     @app.get("/api/health")
     async def health() -> dict[str, object]:

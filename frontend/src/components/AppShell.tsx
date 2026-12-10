@@ -3,7 +3,7 @@
 import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
-import { API_BASE, HealthData } from "@/lib/api";
+import { getApiBase, HealthData } from "@/lib/api";
 import { ProofMetricsDrawer } from "@/components/ProofMetricsDrawer";
 import { ShortcutsModal } from "@/components/ShortcutsModal";
 import { SpotlightTour, TOUR_STORAGE_KEY } from "@/components/SpotlightTour";
@@ -43,7 +43,7 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDark(isDark);
     document.documentElement.classList.toggle("dark", isDark);
 
-    fetch(`${API_BASE}/api/health`)
+    fetch(`${getApiBase()}/api/health`)
       .then((r) => (r.ok ? r.json() : null))
       .then((d) => {
         if (d) setHealth(d);

@@ -11,7 +11,8 @@ from zoneinfo import ZoneInfo
 from dotenv import load_dotenv
 
 IST = ZoneInfo("Asia/Kolkata")
-ROOT_DIR = Path(__file__).resolve().parents[2]
+_HERE = Path(__file__).resolve()
+ROOT_DIR = _HERE.parents[1] if (_HERE.parents[1] / "data").exists() else _HERE.parents[2]
 
 
 def parse_ist_datetime(value: str | datetime) -> datetime:
@@ -51,7 +52,12 @@ class Settings:
         if not data_dir.is_absolute():
             data_dir = ROOT_DIR / data_dir
 
-        cache_dir = Path(os.getenv("PRAMAAN_LLM_CACHE_DIR", str(ROOT_DIR / ".cache" / "llm")))
+        default_cache = (
+            Path(os.environ["DATA_DIR"]) / "llm_cache"
+            if os.getenv("DATA_DIR")
+            else ROOT_DIR / ".cache" / "llm"
+        )
+        cache_dir = Path(os.getenv("PRAMAAN_LLM_CACHE_DIR", str(default_cache)))
         if not cache_dir.is_absolute():
             cache_dir = ROOT_DIR / cache_dir
 

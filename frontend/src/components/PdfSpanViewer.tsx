@@ -1,7 +1,7 @@
 "use client";
 
 import React, { useEffect, useRef, useState } from "react";
-import { API_BASE, DocumentRecord, TextSpan } from "@/lib/api";
+import { DocumentRecord, getApiBase, TextSpan } from "@/lib/api";
 
 export function PdfSpanViewer({
   documents,
@@ -51,7 +51,7 @@ export function PdfSpanViewer({
           import.meta.url
         ).toString();
 
-        const url = `${API_BASE}/api/documents/${encodeURIComponent(activeDoc.doc_id)}/pdf`;
+        const url = `${getApiBase()}/api/documents/${encodeURIComponent(activeDoc.doc_id)}/pdf`;
         const loadingTask = pdfjsLib.getDocument(url);
         const pdf = await loadingTask.promise;
         if (cancelled) return;
@@ -182,7 +182,7 @@ export function PdfSpanViewer({
             <div className="text-[10px] font-mono-num text-[#6b6b6b] pb-1 mb-2 border-b border-[#e5e5e5] flex justify-between">
               <span>PDF PAGE VIEW (pdf.js) — {activeDoc.pdf_rel_path}</span>
               <a
-                href={`${API_BASE}/api/documents/${encodeURIComponent(activeDoc.doc_id)}/pdf`}
+                href={`${getApiBase()}/api/documents/${encodeURIComponent(activeDoc.doc_id)}/pdf`}
                 target="_blank"
                 rel="noreferrer"
                 className="underline text-[#0a0a0a]"
