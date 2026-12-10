@@ -2,21 +2,16 @@
 
 import React, { useEffect, useState } from "react";
 import { useParams, useRouter } from "next/navigation";
+import Link from "next/link";
 import {
   apiGet,
   CompanyReportPayload,
   LanguageCode,
   TextSpan,
 } from "@/lib/api";
+import { LANGUAGE_OPTIONS, RED_FLAG_LABELS } from "@/lib/i18n";
 import { StatusMark } from "@/components/StatusMark";
 import { PdfSpanViewer } from "@/components/PdfSpanViewer";
-
-const LANGUAGES: Array<{ code: LanguageCode; label: string }> = [
-  { code: "en", label: "EN" },
-  { code: "hi", label: "HI" },
-  { code: "pa", label: "PA" },
-  { code: "ta", label: "TA" },
-];
 
 export default function CompanyReportPage() {
   const params = useParams<{ id: string }>();
@@ -24,11 +19,10 @@ export default function CompanyReportPage() {
   const assetId = params?.id || "ASSET_01";
 
   const [lang, setLang] = useState<LanguageCode>("en");
-  const [showEvidence, setShowEvidence] = useState<boolean>(true);
-  const [splitPct, setSplitPct] = useState<number>(54);
-  const [dragging, setDragging] = useState<boolean>(false);
   const [data, setData] = useState<CompanyReportPayload | null>(null);
   const [selectedSpan, setSelectedSpan] = useState<TextSpan | null>(null);
+  const [viewerOpen, setViewerOpen] = useState<boolean>(false);
+  const [auditOpen, setAuditOpen] = useState<boolean>(false);
   const [loading, setLoading] = useState<boolean>(true);
   const [error, setError] = useState<string | null>(null);
 
@@ -38,10 +32,6 @@ export default function CompanyReportPage() {
     apiGet<CompanyReportPayload>(`/api/company/${encodeURIComponent(assetId)}?lang=${lang}`)
       .then((res) => {
         setData(res);
-        const firstSpanId = res.debate.cited_span_ids[0];
-        if (firstSpanId && res.spans_by_id[firstSpanId]) {
-          setSelectedSpan(res.spans_by_id[firstSpanId]);
-        }
         setLoading(false);
       })
       .catch((err) => {
@@ -51,271 +41,350 @@ export default function CompanyReportPage() {
   }, [assetId, lang]);
 
   useEffect(() => {
-    if (!dragging) return;
-    const onMove = (e: MouseEvent) => {
-      const pct = Math.min(75, Math.max(30, ((e.clientX - 56) / (window.innerWidth - 56)) * 100));
-      setSplitPct(pct);
+    if (!viewerOpen) return;
+    const onKey = (e: KeyboardEvent) => {
+      if (e.key === "Escape") setViewerOpen(false);
     };
-    const onUp = () => setDragging(false);
-    window.addEventListener("mousemove", onMove);
-    window.addEventListener("mouseup", onUp);
-    return () => {
-      window.removeEventListener("mousemove", onMove);
-      window.removeEventListener("mouseup", onUp);
-    };
-  }, [dragging]);
+    window.addEventListener("keydown", onKey);
+    return () => window.removeEventListener("keydown", onKey);
+  }, [viewerOpen]);
 
-  const jumpToSpan = (spanId: string) => {
+  const openSpanViewer = (spanId: string) => {
     if (!data) return;
     const sp = data.spans_by_id[spanId];
-    if (sp) setSelectedSpan(sp);
+    if (sp) {
+      setSelectedSpan(sp);
+      setViewerOpen(true);
+    }
   };
 
   if (loading) {
     return (
-      <div className="p-6 space-y-3">
-        <div className="h-8 w-64 hairline-border bg-[var(--surface-subtle)]" />
-        <div className="h-48 hairline-border bg-[var(--surface-subtle)]" />
+      <div className="max-w-5xl mx-auto px-6 py-10 space-y-5">
+        <div className="h-10 w-72 hairline-border bg-[var(--surface-subtle)]" />
+        <div className="h-40 hairline-border bg-[var(--surface-subtle)]" />
+        <div className="h-56 hairline-border bg-[var(--surface-subtle)]" />
       </div>
     );
   }
 
   if (error || !data) {
     return (
-      <div className="p-6 danger-text font-mono-num text-xs">
+      <div className="max-w-5xl mx-auto px-6 py-10 danger-text font-mono-num text-xs">
         {error ?? "Report unavailable."}
       </div>
     );
   }
 
   const fc = data.debate.forecast;
+  const probPct = fc.probability !== null ? Math.round(fc.probability * 100) : null;
+  const bullTurns = data.debate.turns.filter((t) => t.role === "Bull" && t.admitted_by_judge);
+  const bearTurns = data.debate.turns.filter(
+    (t) => (t.role === "Bear" || t.role === "Skeptic") && t.admitted_by_judge
+  );
+
+  const renderSpanPills = (spanIds: string[]) => (
+    <div className="flex flex-wrap gap-1.5 pt-1">
+      {spanIds.map((sid) => {
+        const sp = data.spans_by_id[sid];
+        const pg = sp?.page ?? 1;
+        return (
+          <button
+            key={sid}
+            type="button"
+            onClick={() => openSpanViewer(sid)}
+            title={`Inspect exact span ${sid}`}
+            className="font-mono-num text-[11px] px-2 py-0.5 hairline-border hover:bg-[var(--fg)] hover:text-[var(--bg)] transition-colors cursor-pointer"
+          >
+            [Filing p.{pg} ■]
+          </button>
+        );
+      })}
+    </div>
+  );
 
   return (
-    <div className="h-[calc(100vh-40px)] flex flex-col lg:flex-row overflow-hidden">
-      {/* LEFT PANE: Evidence-first report */}
-      <div
-        style={{ width: `${splitPct}%` }}
-        className="w-full lg:w-auto h-full overflow-y-auto p-6 space-y-6 hairline-r"
-      >
-        {/* Header & controls */}
-        <div className="flex flex-wrap items-start justify-between gap-3 pb-4 hairline-b">
-          <div>
-            <div className="flex items-center gap-2 font-mono-num text-xs">
-              <select
-                aria-label="Switch asset"
-                value={assetId}
-                onChange={(e) => router.push(`/company/${e.target.value}`)}
-                className="hairline-border bg-[var(--bg)] px-2 py-1 font-semibold"
-              >
-                {Array.from({ length: 10 }, (_, i) => `ASSET_${String(i + 1).padStart(2, "0")}`).map(
-                  (id) => (
-                    <option key={id} value={id}>
-                      {id}
-                    </option>
-                  )
-                )}
-              </select>
-              <span className="muted-text">{data.profile.sector}</span>
-              <span className="muted-text">·</span>
-              <span className="muted-text">As of {data.as_of.slice(0, 10)}</span>
-            </div>
-            <h1 className="font-serif-prose text-2xl font-medium mt-2">
-              {data.profile.display_name}
-            </h1>
-          </div>
-
-          <div className="flex items-center gap-2 font-mono-num text-[11px]">
-            <button
-              type="button"
-              onClick={() => setShowEvidence((v) => !v)}
-              className="hairline-border px-2.5 py-1 hover:bg-[var(--highlight-bg)] cursor-pointer"
+    <div className="max-w-5xl mx-auto px-6 py-8 space-y-8">
+      {/* Header breadcrumb & controls */}
+      <div className="flex flex-wrap items-start justify-between gap-4 pb-5 hairline-b">
+        <div className="space-y-2">
+          <div className="flex items-center gap-2 text-xs font-mono-num muted-text">
+            <Link href="/" className="underline hover:text-[var(--fg)]">
+              ← Research
+            </Link>
+            <span>/</span>
+            <select
+              aria-label="Switch company"
+              value={assetId}
+              onChange={(e) => router.push(`/company/${e.target.value}`)}
+              className="hairline-border bg-[var(--bg)] text-[var(--fg)] px-2 py-0.5 font-semibold"
             >
-              {showEvidence ? "Hide evidence" : "Show evidence"}
-            </button>
-            <div className="flex hairline-border" role="group" aria-label="Explanation language">
-              {LANGUAGES.map((l) => (
-                <button
-                  key={l.code}
-                  type="button"
-                  onClick={() => setLang(l.code)}
-                  className={`px-2 py-1 cursor-pointer ${
-                    lang === l.code
-                      ? "bg-[var(--fg)] text-[var(--bg)] font-semibold"
-                      : "hover:bg-[var(--highlight-bg)]"
-                  }`}
-                >
-                  {l.label}
-                </button>
-              ))}
-            </div>
+              {Array.from({ length: 10 }, (_, i) => `ASSET_${String(i + 1).padStart(2, "0")}`).map(
+                (id) => (
+                  <option key={id} value={id}>
+                    {id}
+                  </option>
+                )
+              )}
+            </select>
+            <span>·</span>
+            <span>{data.profile.sector}</span>
+            <span>·</span>
+            <span>Price: {data.latest_price ? `INR ${data.latest_price.toFixed(2)}` : "—"}</span>
           </div>
+          <h1 className="font-serif-prose text-3xl font-medium">{data.profile.display_name}</h1>
         </div>
 
-        {/* Forecast card (no advisory language) */}
-        <section className="hairline-border p-4 space-y-2">
-          <div className="flex items-center justify-between text-[11px] font-mono-num muted-text">
-            <span>{data.explained.heading}</span>
-            <span>PRICE: {data.latest_price ? `INR ${data.latest_price.toFixed(2)}` : "—"}</span>
+        <div className="flex items-center gap-2 font-mono-num text-xs">
+          <div className="flex hairline-border" role="group" aria-label="Explanation language">
+            {LANGUAGE_OPTIONS.map((l) => (
+              <button
+                key={l.code}
+                type="button"
+                onClick={() => setLang(l.code)}
+                className={`px-2.5 py-1.5 cursor-pointer ${
+                  lang === l.code
+                    ? "bg-[var(--fg)] text-[var(--bg)] font-semibold"
+                    : "hover:bg-[var(--highlight-bg)]"
+                }`}
+              >
+                {l.label}
+              </button>
+            ))}
           </div>
-          <p className="font-mono-num text-sm font-semibold">{data.explained.forecast_line}</p>
-          <p className="text-[11px] muted-text">{data.explained.disclaimer}</p>
-        </section>
+          <button
+            type="button"
+            onClick={() => {
+              if (!selectedSpan && data.debate.cited_span_ids[0]) {
+                const sp = data.spans_by_id[data.debate.cited_span_ids[0]];
+                if (sp) setSelectedSpan(sp);
+              }
+              setViewerOpen(true);
+            }}
+            className="hairline-border px-3 py-1.5 hover:bg-[var(--highlight-bg)] cursor-pointer"
+          >
+            Open Source PDF
+          </button>
+        </div>
+      </div>
 
-        {/* Admitted Evidence-Backed Findings */}
-        <section className="space-y-3">
-          <h2 className="font-mono-num text-xs uppercase tracking-wider font-semibold hairline-b pb-1">
-            Verified Report Findings ({data.debate.admitted_claims.length})
-          </h2>
-          <div className="space-y-3 font-serif-prose text-[15px] leading-relaxed">
-            {data.debate.admitted_claims.map((turn, idx) => (
-              <div key={idx} className="space-y-1">
-                <div className="flex items-start gap-2">
-                  <StatusMark status="Supported" text="" />
-                  <p className="m-0 flex-1">
-                    <span className="font-mono-num text-[11px] uppercase muted-text mr-2">
-                      [{turn.role}]
-                    </span>
-                    {turn.statement}
-                  </p>
+      {/* Red-Flag Banner if any */}
+      {data.red_flags.length > 0 && (
+        <section className="hairline-border p-5 space-y-3">
+          <div className="flex items-center justify-between font-mono-num text-xs">
+            <span className="danger-text font-semibold uppercase">
+              ✕ {data.red_flags.length} Governance / Cash-Flow Red Flag
+              {data.red_flags.length > 1 ? "s" : ""} Detected
+            </span>
+            <span className="muted-text">Tier-1 Exchange Filings</span>
+          </div>
+          <div className="space-y-2">
+            {data.red_flags.map((rf) => (
+              <div
+                key={rf.flag_id}
+                className="flex flex-wrap items-center justify-between gap-2 text-xs pt-2 hairline-t"
+              >
+                <div className="space-y-0.5">
+                  <span
+                    className={`font-mono-num font-semibold uppercase mr-2 ${
+                      rf.severity === "critical" || rf.severity === "high" ? "danger-text" : ""
+                    }`}
+                  >
+                    [{rf.severity}] {RED_FLAG_LABELS[rf.category] || rf.category}:
+                  </span>
+                  <span className="font-serif-prose text-sm">{rf.detail}</span>
                 </div>
-                {showEvidence && turn.cited_span_ids.length > 0 && (
-                  <div className="pl-5 flex flex-wrap gap-1.5">
-                    {turn.cited_span_ids.map((sid, sIdx) => (
-                      <button
-                        key={sid}
-                        type="button"
-                        onClick={() => jumpToSpan(sid)}
-                        className={`font-mono-num text-[11px] px-1.5 py-0.5 hairline-border cursor-pointer ${
-                          selectedSpan?.span_id === sid
-                            ? "bg-[var(--fg)] text-[var(--bg)]"
-                            : "hover:bg-[var(--highlight-bg)]"
-                        }`}
-                      >
-                        [{idx + 1}.{sIdx + 1}] {sid}
-                      </button>
-                    ))}
-                  </div>
-                )}
+                {renderSpanPills([rf.span_id])}
               </div>
             ))}
           </div>
         </section>
+      )}
 
-        {/* Red Flags for this Asset */}
-        <section className="space-y-2">
-          <h2 className="font-mono-num text-xs uppercase tracking-wider font-semibold hairline-b pb-1">
-            Governance & Cash-Flow Red Flags ({data.red_flags.length})
-          </h2>
-          {data.red_flags.length === 0 ? (
+      {/* TOP LAYER: Plain-English Verdict Card */}
+      <section className="hairline-border p-6 space-y-4">
+        <div className="flex flex-wrap items-center justify-between gap-3">
+          <div className="text-xs font-mono-num uppercase muted-text">
+            {data.explained.heading} · As of {data.as_of.slice(0, 10)}
+          </div>
+          {fc.abstained || probPct === null ? (
+            <span className="hairline-border px-3 py-1 text-xs font-mono-num muted-text">
+              □ Holding Cash — Insufficient Filing Evidence ({fc.abstain_reason})
+            </span>
+          ) : (
+            <span className="hairline-border px-3 py-1 text-xs font-mono-num font-semibold">
+              ■ {probPct}% Probability (Next-Quarter &gt;10% YoY Revenue Growth)
+            </span>
+          )}
+        </div>
+
+        <p className="font-serif-prose text-lg leading-relaxed">{data.explained.forecast_line}</p>
+
+        <div className="flex flex-wrap items-center justify-between gap-2 pt-2 hairline-t text-[11px] font-mono-num muted-text">
+          <span>{data.explained.disclaimer}</span>
+          <span>
+            Base rate: {(fc.base_rate * 100).toFixed(1)}%
+            {fc.uncertainty_halfwidth !== null
+              ? ` · Uncertainty ±${(fc.uncertainty_halfwidth * 100).toFixed(1)}%`
+              : ""}
+          </span>
+        </div>
+      </section>
+
+      {/* 2-COLUMN BULL (OPTIMIST) VS. BEAR (SKEPTIC) DEBATE CARD */}
+      <section className="grid grid-cols-1 md:grid-cols-2 gap-5">
+        <div className="hairline-border p-5 space-y-4">
+          <div className="flex items-center justify-between hairline-b pb-2">
+            <h2 className="font-serif-prose text-lg font-medium">Bull (Optimist)</h2>
+            <span className="font-mono-num text-[11px] muted-text">
+              {bullTurns.length} Verified Point{bullTurns.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          {bullTurns.length === 0 ? (
             <p className="text-xs font-mono-num muted-text">
-              ■ No material governance or cash-flow red flags detected at cutoff.
+              No verified bullish drivers met filing evidence thresholds.
             </p>
           ) : (
-            <div className="space-y-2">
-              {data.red_flags.map((rf) => (
-                <div key={rf.flag_id} className="hairline-border p-3 space-y-1">
-                  <div className="flex items-center justify-between text-xs font-mono-num">
-                    <span
-                      className={`font-semibold uppercase ${
-                        rf.severity === "critical" || rf.severity === "high" ? "danger-text" : ""
-                      }`}
-                    >
-                      {rf.severity} · {rf.title}
-                    </span>
-                    <button
-                      type="button"
-                      onClick={() => jumpToSpan(rf.span_id)}
-                      className="underline cursor-pointer"
-                    >
-                      {rf.span_id}
-                    </button>
-                  </div>
-                  <p className="text-xs font-serif-prose">{rf.detail}</p>
+            <div className="space-y-4">
+              {bullTurns.map((t, i) => (
+                <div key={i} className="space-y-1.5">
+                  <p className="font-serif-prose text-sm leading-relaxed">{t.statement}</p>
+                  {renderSpanPills(t.cited_span_ids)}
                 </div>
               ))}
             </div>
           )}
-        </section>
+        </div>
 
-        {/* What Would Change My Mind */}
-        <section className="space-y-2">
-          <h2 className="font-mono-num text-xs uppercase tracking-wider font-semibold hairline-b pb-1">
+        <div className="hairline-border p-5 space-y-4">
+          <div className="flex items-center justify-between hairline-b pb-2">
+            <h2 className="font-serif-prose text-lg font-medium">Bear (Skeptic)</h2>
+            <span className="font-mono-num text-[11px] muted-text">
+              {bearTurns.length} Verified Risk{bearTurns.length === 1 ? "" : "s"}
+            </span>
+          </div>
+          {bearTurns.length === 0 ? (
+            <p className="text-xs font-mono-num muted-text">
+              ■ No verified bearish financial or governance anomalies detected at cutoff.
+            </p>
+          ) : (
+            <div className="space-y-4">
+              {bearTurns.map((t, i) => (
+                <div key={i} className="space-y-1.5">
+                  <p className="font-serif-prose text-sm leading-relaxed">{t.statement}</p>
+                  {renderSpanPills(t.cited_span_ids)}
+                </div>
+              ))}
+            </div>
+          )}
+        </div>
+      </section>
+
+      {/* Pinned Judge's Takeaway & What Would Change My Mind */}
+      <section className="hairline-border p-6 space-y-4">
+        <div className="space-y-2">
+          <div className="text-xs font-mono-num uppercase font-semibold">
+            Judge&apos;s Takeaway (Verified Claims Only)
+          </div>
+          <p className="font-serif-prose text-base leading-relaxed">{data.debate.judge_summary}</p>
+          {renderSpanPills(data.debate.cited_span_ids.slice(0, 4))}
+        </div>
+
+        <div className="pt-4 hairline-t space-y-2">
+          <div className="text-xs font-mono-num uppercase font-semibold">
             What Would Change My Mind
-          </h2>
-          <ul className="list-disc pl-5 space-y-1 text-sm font-serif-prose">
+          </div>
+          <ul className="list-disc pl-5 space-y-1.5 font-serif-prose text-sm">
             {data.explained.mind_changer_lines.map((line, i) => (
               <li key={i}>{line}</li>
             ))}
           </ul>
-        </section>
+        </div>
+      </section>
 
-        {/* Bull / Bear / Skeptic -> Judge Transcript */}
-        <section className="space-y-2">
-          <h2 className="font-mono-num text-xs uppercase tracking-wider font-semibold hairline-b pb-1">
-            Multi-Agent Debate Transcript (Judge Gated)
-          </h2>
-          <div className="hairline-border overflow-x-auto">
-            <table className="terminal-table">
-              <thead>
-                <tr>
-                  <th>Role</th>
-                  <th>Status</th>
-                  <th>Argument</th>
-                  <th>Citations</th>
-                </tr>
-              </thead>
-              <tbody>
-                {data.debate.turns.map((t, i) => (
-                  <tr key={i}>
-                    <td className="font-mono-num font-semibold">{t.role}</td>
-                    <td>
-                      {t.verification ? (
-                        <StatusMark status={t.verification.status} />
-                      ) : (
-                        <StatusMark status="Supported" text="Verdict" />
-                      )}
-                    </td>
-                    <td className="text-xs font-serif-prose">{t.statement}</td>
-                    <td className="font-mono-num text-[11px]">
-                      {t.cited_span_ids.slice(0, 2).map((sid) => (
-                        <button
-                          key={sid}
-                          type="button"
-                          onClick={() => jumpToSpan(sid)}
-                          className="underline block text-left cursor-pointer"
-                        >
-                          {sid}
-                        </button>
-                      ))}
-                    </td>
+      {/* COLLAPSED AUDIT ACCORDION: Raw specialist traces & rejected debate arguments */}
+      <section className="hairline-border">
+        <button
+          type="button"
+          onClick={() => setAuditOpen((o) => !o)}
+          aria-expanded={auditOpen}
+          className="w-full px-5 py-3.5 flex items-center justify-between text-xs font-mono-num hover:bg-[var(--highlight-bg)] cursor-pointer"
+        >
+          <span className="font-semibold uppercase">
+            View Agent Debate &amp; Rejected Claims ({data.debate.turns.length} turns ·{" "}
+            {data.debate.rejected_claims.length} rejected)
+          </span>
+          <span>{auditOpen ? "Hide −" : "Expand +"}</span>
+        </button>
+
+        {auditOpen && (
+          <div className="p-5 hairline-t space-y-4">
+            <div className="overflow-x-auto">
+              <table className="terminal-table">
+                <thead>
+                  <tr>
+                    <th>Role</th>
+                    <th>Status</th>
+                    <th>Argument &amp; Verification</th>
+                    <th>Source Pill</th>
                   </tr>
-                ))}
-              </tbody>
-            </table>
+                </thead>
+                <tbody>
+                  {data.debate.turns.map((t, i) => (
+                    <tr key={i}>
+                      <td className="font-mono-num font-semibold">{t.role}</td>
+                      <td>
+                        {t.verification ? (
+                          <StatusMark status={t.verification.status} />
+                        ) : (
+                          <StatusMark status="Supported" text="Verdict" />
+                        )}
+                      </td>
+                      <td className="text-xs font-serif-prose">
+                        <div>{t.statement}</div>
+                        {t.verification && !t.admitted_by_judge && (
+                          <div className="font-mono-num text-[11px] danger-text mt-0.5">
+                            Rejected by Judge: {t.verification.reason}
+                          </div>
+                        )}
+                      </td>
+                      <td>{renderSpanPills(t.cited_span_ids.slice(0, 2))}</td>
+                    </tr>
+                  ))}
+                </tbody>
+              </table>
+            </div>
           </div>
-          {fc.uncertainty_halfwidth !== null && (
-            <p className="text-[11px] font-mono-num muted-text">
-              Uncertainty half-width: ±{fc.uncertainty_halfwidth.toFixed(3)} · Base rate:{" "}
-              {fc.base_rate.toFixed(3)}
-            </p>
-          )}
-        </section>
-      </div>
+        )}
+      </section>
 
-      {/* Resizable divider */}
-      <div
-        role="separator"
-        aria-orientation="vertical"
-        tabIndex={0}
-        onMouseDown={() => setDragging(true)}
-        className="hidden lg:block w-1.5 cursor-col-resize bg-[var(--border)] hover:bg-[var(--fg)] transition-colors shrink-0"
-        title="Drag to resize report and source viewer"
-      />
-
-      {/* RIGHT PANE: Source PDF & exact span highlighter */}
-      <div className="flex-1 h-full min-w-0">
-        <PdfSpanViewer documents={data.documents} selectedSpan={selectedSpan} />
-      </div>
+      {/* SLIDE-OVER PDF.JS SPAN VIEWER DRAWER */}
+      {viewerOpen && (
+        <div
+          className="fixed inset-0 z-50 flex justify-end bg-black/30"
+          role="dialog"
+          aria-modal="true"
+          aria-label="Source Filing PDF Viewer"
+        >
+          <div className="w-full max-w-2xl h-full bg-[var(--bg)] text-[var(--fg)] hairline-l flex flex-col">
+            <div className="px-4 py-3 hairline-b flex items-center justify-between">
+              <div className="font-mono-num text-xs font-semibold">
+                SOURCE FILING VIEWER {selectedSpan ? `· ${selectedSpan.span_id}` : ""}
+              </div>
+              <button
+                type="button"
+                onClick={() => setViewerOpen(false)}
+                className="hairline-border px-2.5 py-1 text-xs font-mono-num hover:bg-[var(--highlight-bg)] cursor-pointer"
+              >
+                Close [Esc]
+              </button>
+            </div>
+            <div className="flex-1 min-h-0">
+              <PdfSpanViewer documents={data.documents} selectedSpan={selectedSpan} />
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

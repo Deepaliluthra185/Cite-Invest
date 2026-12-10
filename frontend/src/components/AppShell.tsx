@@ -4,23 +4,33 @@ import React, { useEffect, useState } from "react";
 import Link from "next/link";
 import { usePathname } from "next/navigation";
 import { API_BASE, HealthData } from "@/lib/api";
+import { ProofMetricsDrawer } from "@/components/ProofMetricsDrawer";
+import { ShortcutsModal } from "@/components/ShortcutsModal";
 
-const NAV_ITEMS = [
-  { href: "/", code: "HOME", label: "Home" },
-  { href: "/tip", code: "TIP", label: "Check a Tip" },
-  { href: "/company/ASSET_01", code: "REP", label: "Company Report" },
-  { href: "/red-flags", code: "FLAG", label: "Red-Flag Scanner" },
-  { href: "/portfolio", code: "PORT", label: "Portfolio & Risk" },
-  { href: "/shock", code: "SHK", label: "Shock Replay" },
-  { href: "/scorecard", code: "SCOR", label: "Scorecard" },
-  { href: "/security-lab", code: "LAB", label: "Security Lab" },
-  { href: "/methodology", code: "DATA", label: "Dataset & Methodology" },
+const PRIMARY_TABS = [
+  {
+    href: "/",
+    label: "Research",
+    match: (p: string) => p === "/" || p.startsWith("/company") || p === "/red-flags",
+  },
+  {
+    href: "/tip",
+    label: "Check a Tip",
+    match: (p: string) => p.startsWith("/tip") || p === "/security-lab",
+  },
+  {
+    href: "/portfolio",
+    label: "Paper Portfolio",
+    match: (p: string) => p.startsWith("/portfolio") || p === "/shock",
+  },
 ];
 
 export function AppShell({ children }: { children: React.ReactNode }) {
   const pathname = usePathname();
   const [dark, setDark] = useState(false);
   const [health, setHealth] = useState<HealthData | null>(null);
+  const [proofOpen, setProofOpen] = useState(false);
+  const [shortcutsOpen, setShortcutsOpen] = useState(false);
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? localStorage.getItem("pramaan_theme") : null;
@@ -44,78 +54,91 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   };
 
   return (
-    <div className="min-h-screen flex bg-[var(--bg)] text-[var(--fg)]">
-      {/* 56px Left Rail, text-only navigation */}
-      <aside
-        aria-label="Primary Navigation"
-        className="w-14 shrink-0 hairline-r flex flex-col justify-between py-3 sticky top-0 h-screen bg-[var(--bg)]"
-      >
-        <div className="flex flex-col items-center gap-1">
-          <Link
-            href="/"
-            className="text-[11px] font-mono-num font-semibold tracking-widest py-2 px-1 hairline-b w-full text-center"
-            title="Cite & Invest Home"
-          >
-            C&amp;I
-          </Link>
-          <nav className="flex flex-col w-full mt-2">
-            {NAV_ITEMS.map((item) => {
-              const active =
-                item.href === "/"
-                  ? pathname === "/"
-                  : pathname.startsWith(item.href.split("/").slice(0, 2).join("/"));
-              return (
-                <Link
-                  key={item.href}
-                  href={item.href}
-                  title={item.label}
-                  className={`py-2.5 text-center text-[10px] font-mono-num tracking-wider transition-colors border-l-2 ${
-                    active
-                      ? "border-[var(--fg)] font-semibold text-[var(--fg)] bg-[var(--highlight-bg)]"
-                      : "border-transparent muted-text hover:text-[var(--fg)]"
-                  }`}
-                >
-                  {item.code}
-                </Link>
-              );
-            })}
-          </nav>
-        </div>
-
-        <button
-          type="button"
-          onClick={toggleTheme}
-          aria-label="Toggle inverse dark mode"
-          className="mx-1 py-1.5 text-[10px] font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer"
-          title="Invert monochrome palette"
-        >
-          {dark ? "LGT" : "DRK"}
-        </button>
-      </aside>
-
-      <div className="flex-1 min-w-0 flex flex-col">
-        {/* Minimal status bar */}
-        <header className="h-10 px-4 hairline-b flex items-center justify-between text-[11px] font-mono-num">
-          <div className="flex items-center gap-3 truncate">
-            <Link href="/" className="font-semibold tracking-wider text-[var(--fg)]">
-              CITE &amp; INVEST
+    <div className="min-h-screen flex flex-col bg-[var(--bg)] text-[var(--fg)]">
+      {/* Clean 3-tab top navigation bar + Proof & Metrics audit pill */}
+      <header className="sticky top-0 z-30 bg-[var(--bg)] hairline-b">
+        <div className="max-w-6xl mx-auto px-6 h-14 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-6 min-w-0">
+            <Link
+              href="/"
+              className="font-serif-prose text-lg font-medium tracking-tight text-[var(--fg)] shrink-0"
+            >
+              Cite &amp; Invest
             </Link>
-            <span className="muted-text">/</span>
-            <span className="muted-text truncate">
-              {health
-                ? `${health.snapshot_label} · LLM: ${health.llm_provider.toUpperCase()}${
-                    health.llm_mocked ? " (MOCKED)" : ""
-                  }`
-                : "Connecting to engine…"}
-            </span>
+            <nav aria-label="Primary Navigation" className="flex items-center gap-1 sm:gap-2">
+              {PRIMARY_TABS.map((tab) => {
+                const active = tab.match(pathname);
+                return (
+                  <Link
+                    key={tab.href}
+                    href={tab.href}
+                    className={`px-3 py-1.5 text-xs font-sans transition-colors border-b-2 ${
+                      active
+                        ? "border-[var(--fg)] font-semibold text-[var(--fg)]"
+                        : "border-transparent muted-text hover:text-[var(--fg)]"
+                    }`}
+                  >
+                    {tab.label}
+                  </Link>
+                );
+              })}
+            </nav>
           </div>
-          <div className="hidden md:flex items-center gap-4 muted-text">
-            <span>EDUCATIONAL RESEARCH ONLY · NO ADVICE</span>
-          </div>
-        </header>
 
-        <main className="flex-1 min-w-0">{children}</main>
-      </div>
+          <div className="flex items-center gap-2 shrink-0">
+            <button
+              type="button"
+              onClick={() => setProofOpen(true)}
+              className="px-3 py-1.5 text-[11px] font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer flex items-center gap-1.5"
+            >
+              <span aria-hidden="true">■</span>
+              <span>Proof &amp; Metrics</span>
+            </button>
+            <button
+              type="button"
+              onClick={toggleTheme}
+              aria-label="Toggle inverse dark mode"
+              className="px-2.5 py-1.5 text-[11px] font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer"
+              title="Invert monochrome palette"
+            >
+              {dark ? "LGT" : "DRK"}
+            </button>
+          </div>
+        </div>
+      </header>
+
+      <main className="flex-1 min-w-0">{children}</main>
+
+      {/* Subtle footer with disclaimer and ? Shortcuts modal trigger */}
+      <footer className="hairline-t mt-12 py-4 px-6">
+        <div className="max-w-6xl mx-auto flex flex-wrap items-center justify-between gap-3 text-[11px] font-mono-num muted-text">
+          <span>
+            {health
+              ? `${health.snapshot_label} · LLM: ${health.llm_provider.toUpperCase()}${
+                  health.llm_mocked ? " (MOCKED)" : ""
+                } · Educational research only, never investment advice.`
+              : "Educational research only · No buy/sell/target-price advice."}
+          </span>
+          <div className="flex items-center gap-4">
+            <Link href="/red-flags" className="underline hover:text-[var(--fg)]">
+              All Red Flags
+            </Link>
+            <Link href="/methodology" className="underline hover:text-[var(--fg)]">
+              Methodology
+            </Link>
+            <button
+              type="button"
+              onClick={() => setShortcutsOpen(true)}
+              className="underline hover:text-[var(--fg)] cursor-pointer"
+            >
+              ? Shortcuts
+            </button>
+          </div>
+        </div>
+      </footer>
+
+      <ProofMetricsDrawer open={proofOpen} onClose={() => setProofOpen(false)} />
+      <ShortcutsModal open={shortcutsOpen} onClose={() => setShortcutsOpen(false)} />
     </div>
   );
 }
