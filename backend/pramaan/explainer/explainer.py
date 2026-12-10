@@ -2,6 +2,7 @@
 
 from __future__ import annotations
 
+import json
 import re
 from typing import Literal
 
@@ -9,9 +10,17 @@ from pydantic import BaseModel, ConfigDict
 
 from pramaan.agents.debate import DebateTranscript
 from pramaan.agents.specialists import RedFlagItem
-from pramaan.security.leak_guard import extract_span_citations
+from pramaan.llm.provider import CachedLLMClient, LLMRequest
+from pramaan.security.leak_guard import assert_text_is_anonymised, extract_span_citations
 
 LanguageCode = Literal["en", "hi", "pa", "ta"]
+
+_LANG_FULL_NAMES: dict[LanguageCode, str] = {
+    "en": "English",
+    "hi": "Hindi",
+    "pa": "Punjabi",
+    "ta": "Tamil",
+}
 
 _LABELS: dict[LanguageCode, dict[str, str]] = {
     "en": {
@@ -61,6 +70,8 @@ _LABELS: dict[LanguageCode, dict[str, str]] = {
 }
 
 _NUM_TOKEN_RE = re.compile(r"-?\d+(?:\.\d+)?%?")
+_ASSET_TOKEN_RE = re.compile(r"\bASSET_\d{2,4}\b")
+_MARK_TOKEN_RE = re.compile(r"[■✕□]")
 
 
 class ExplainedReport(BaseModel):
@@ -88,11 +99,78 @@ def _extract_immutable_tokens(texts: list[str]) -> tuple[list[str], list[str]]:
     return spans, nums
 
 
+def _preserves_immutable_tokens(source: str, translated: str) -> bool:
+    """Return True iff every SPAN_*, number, ASSET_*, and status mark survives verbatim."""
+    if not translated.strip():
+        return False
+    if extract_span_citations(source) != extract_span_citations(translated):
+        return False
+    if _NUM_TOKEN_RE.findall(source) != _NUM_TOKEN_RE.findall(translated):
+        return False
+    if _ASSET_TOKEN_RE.findall(source) != _ASSET_TOKEN_RE.findall(translated):
+        return False
+    if _MARK_TOKEN_RE.findall(source) != _MARK_TOKEN_RE.findall(translated):
+        return False
+    try:
+        assert_text_is_anonymised(translated, context="translated_explanation")
+    except Exception:
+        return False
+    return True
+
+
+def _translate_lines_with_llm(
+    lines: list[str],
+    *,
+    language: LanguageCode,
+    llm_client: CachedLLMClient,
+    model: str,
+) -> list[str]:
+    """Translate explanatory lines via cached LLM; fall back per-line if any token mutates."""
+    if not lines or language == "en" or llm_client.provider.name == "mock":
+        return lines
+
+    target_lang = _LANG_FULL_NAMES[language]
+    sys_prompt = (
+        f"Translate each item in the input JSON string array into natural {target_lang}. "
+        "CRITICAL RULES: Keep every [SPAN_...], ASSET_XX, status mark (■, ✕, □), "
+        "currency/ratio number, and percentage EXACTLY character-for-character identical. "
+        "Never add investment advice or buy/sell words. Return ONLY a JSON array of strings."
+    )
+    req = LLMRequest(
+        model=model,
+        system_prompt=sys_prompt,
+        user_prompt=json.dumps(lines, ensure_ascii=False),
+        response_schema_name="TranslatedLines",
+        temperature=0.0,
+        seed=42,
+        allow_tools=False,
+    )
+    try:
+        resp = llm_client.complete(req)
+        payload = resp.text.strip()
+        if payload.startswith("```"):
+            payload = re.sub(
+                r"^```(?:json)?\s*|\s*```$", "", payload, flags=re.IGNORECASE
+            ).strip()
+        parsed = json.loads(payload)
+        if not isinstance(parsed, list) or len(parsed) != len(lines):
+            return lines
+        out: list[str] = []
+        for orig, trans in zip(lines, parsed, strict=True):
+            t_str = str(trans)
+            out.append(t_str if _preserves_immutable_tokens(orig, t_str) else orig)
+        return out
+    except Exception:
+        return lines
+
+
 def explain_transcript(
     transcript: DebateTranscript,
     red_flags: list[RedFlagItem],
     *,
     language: LanguageCode = "en",
+    llm_client: CachedLLMClient | None = None,
+    llm_model: str = "evon-v3.5",
 ) -> ExplainedReport:
     """Render structured explanation in EN/HI/PA/TA with zero mutation of numbers or citations."""
     lbl = _LABELS[language]
@@ -113,6 +191,14 @@ def explain_transcript(
     rejected_lines = [t.statement for t in transcript.rejected_claims]
     rf_lines = [f"[{rf.severity.upper()}] {rf.detail}" for rf in red_flags]
     mind_lines = list(transcript.what_would_change_my_mind)
+
+    if llm_client is not None and language != "en" and llm_client.provider.name != "mock":
+        admitted_lines = _translate_lines_with_llm(
+            admitted_lines, language=language, llm_client=llm_client, model=llm_model
+        )
+        mind_lines = _translate_lines_with_llm(
+            mind_lines, language=language, llm_client=llm_client, model=llm_model
+        )
 
     all_lines = [fc_line, *admitted_lines, *rejected_lines, *rf_lines, *mind_lines]
     spans, nums = _extract_immutable_tokens(all_lines)

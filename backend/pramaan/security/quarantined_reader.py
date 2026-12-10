@@ -212,20 +212,34 @@ class QuarantinedReader:
             seed=seed,
             allow_tools=False,
         )
-        resp = self.llm_client.complete(req)
-
         parsed_llm: QuarantinedLLMOutput | None = None
         try:
-            raw_json = json.loads(resp.text)
+            resp = self.llm_client.complete(req)
+            cleaned_payload = resp.text.strip()
+            if cleaned_payload.startswith("```"):
+                cleaned_payload = re.sub(
+                    r"^```(?:json)?\s*|\s*```$", "", cleaned_payload, flags=re.IGNORECASE
+                ).strip()
+            raw_json = json.loads(cleaned_payload)
             parsed_llm = QuarantinedLLMOutput.model_validate(raw_json)
         except (json.JSONDecodeError, ValidationError):
             blocked_reasons.append("llm_output_schema_rejected_fallback_used")
+        except Exception:
+            blocked_reasons.append("llm_call_failed_fallback_used")
 
         det_claims = _deterministic_extract_claims(san.sanitized_text)
         det_mentions = _deterministic_extract_mentions(san.sanitized_text)
+        det_has_hype = any(c.contains_unverified_hype for c in det_claims)
 
         if parsed_llm is not None and parsed_llm.claims:
-            claims = parsed_llm.claims
+            claims = [
+                QuarantinedClaim(
+                    claim_text=c.claim_text,
+                    category="rumour" if (det_has_hype and c.category == "other") else c.category,
+                    contains_unverified_hype=c.contains_unverified_hype or det_has_hype,
+                )
+                for c in parsed_llm.claims
+            ]
         else:
             claims = det_claims
 

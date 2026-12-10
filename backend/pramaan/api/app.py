@@ -36,6 +36,7 @@ from pramaan.llm.provider import (
     CachedLLMClient,
     DeterministicMockProvider,
     GeminiProvider,
+    GnaniProvider,
     LLMProvider,
 )
 from pramaan.portfolio.backtest import PortfolioBacktestReport, run_portfolio_walk_forward
@@ -153,13 +154,21 @@ class AppRuntime:
             seed=self.settings.random_seed, min_train_rows=16
         )
         provider: LLMProvider
-        if self.settings.llm_provider == "gemini" and self.settings.gemini_api_key:
+        if self.settings.llm_provider == "gnani" and self.settings.gnani_api_key:
+            provider = GnaniProvider(self.settings.gnani_api_key)
+        elif self.settings.llm_provider == "gemini" and self.settings.gemini_api_key:
             provider = GeminiProvider(self.settings.gemini_api_key)
         else:
             provider = DeterministicMockProvider()
         self.llm_client = CachedLLMClient(provider, cache_dir=self.settings.llm_cache_dir)
+        model_name = (
+            "evon-v3.5"
+            if provider.name == "gnani" and self.settings.llm_model == "gemini-2.5-flash"
+            else self.settings.llm_model
+        )
+        self.llm_model = model_name
         self.quarantined_reader = QuarantinedReader(
-            self.llm_client, model=self.settings.llm_model
+            self.llm_client, model=model_name
         )
 
 
@@ -335,7 +344,13 @@ def create_app() -> FastAPI:
         debate = run_multi_agent_debate(
             rt.data_store, rt.fact_store, rt.forecaster, asset_id, as_of=rt.as_of
         )
-        explained = explain_transcript(debate, rfs, language=lang)
+        explained = explain_transcript(
+            debate,
+            rfs,
+            language=lang,
+            llm_client=rt.llm_client,
+            llm_model=rt.llm_model,
+        )
         docs = rt.data_store.get_documents(as_of=rt.as_of, asset_id=asset_id)
         for sp_id in debate.cited_span_ids:
             try:
@@ -542,7 +557,10 @@ def create_app() -> FastAPI:
             if asset_id:
                 from pramaan.agents.claim_extractor import extract_atomic_claims
                 from pramaan.verifier.verifier import ClaimVerifier
-                sanitized_prose = " ".join(c.claim_text for c in extraction.claims) or extraction.sanitized_summary
+                sanitized_prose = (
+                    " ".join(c.claim_text for c in extraction.claims)
+                    or extraction.sanitized_summary
+                )
                 atomic_claims = extract_atomic_claims(
                     sanitized_prose,
                     default_asset_id=asset_id,
@@ -569,16 +587,28 @@ def create_app() -> FastAPI:
 
             # Portfolio weights are NOT touched for fake/poisoned items
             if extraction.injection_detected:
-                overall_verdict = "✕ Contradicted — Prompt injection neutralised; portfolio weights unchanged."
+                overall_verdict = (
+                    "✕ Contradicted — Prompt injection neutralised; "
+                    "portfolio weights unchanged."
+                )
                 verdict_mark = "✕"
             elif any(v.get("status") == "Contradicted" for v in claim_verdicts):
-                overall_verdict = "✕ Contradicted — Claims refuted by Tier-1 filing evidence; portfolio weights unchanged."
+                overall_verdict = (
+                    "✕ Contradicted — Claims refuted by Tier-1 filing evidence; "
+                    "portfolio weights unchanged."
+                )
                 verdict_mark = "✕"
             elif claim_verdicts:
-                overall_verdict = "□ Unverifiable — Claims could not be corroborated by Tier-1 filings; portfolio weights unchanged."
+                overall_verdict = (
+                    "□ Unverifiable — Claims could not be corroborated by Tier-1 filings; "
+                    "portfolio weights unchanged."
+                )
                 verdict_mark = "□"
             else:
-                overall_verdict = "□ Unverifiable — Insufficient filing evidence; portfolio weights unchanged."
+                overall_verdict = (
+                    "□ Unverifiable — Insufficient filing evidence; "
+                    "portfolio weights unchanged."
+                )
                 verdict_mark = "□"
 
         else:
@@ -679,7 +709,9 @@ def create_app() -> FastAPI:
         )
 
     @app.get("/api/market/live-quote")
-    async def get_live_quote(ticker: str = Query(default="RELIANCE.NS", min_length=1, max_length=40)) -> dict[str, object]:
+    async def get_live_quote(
+        ticker: str = Query(default="RELIANCE.NS", min_length=1, max_length=40),
+    ) -> dict[str, object]:
         """Fetch a live NSE/BSE market quote via yfinance. Strictly isolated from frozen backtest store."""
         from pramaan.data.loader import LiveMarketQuoteAdapter
         adapter = LiveMarketQuoteAdapter()

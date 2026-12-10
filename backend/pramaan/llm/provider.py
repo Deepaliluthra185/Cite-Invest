@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import urllib.request
 from abc import ABC, abstractmethod
 from dataclasses import dataclass
 from pathlib import Path
@@ -102,6 +103,49 @@ class GeminiProvider(LLMProvider):
             config=config,
         )
         return response.text or ""
+
+
+class GnaniProvider(LLMProvider):
+    """Gnani.ai Vachana (Evon v3.5) OpenAI-compatible provider."""
+
+    name = "gnani"
+    ENDPOINT = "https://api.vachana.ai/v1/chat/completions"
+
+    def __init__(self, api_key: str, *, timeout: float = 20.0) -> None:
+        if not api_key:
+            raise ValueError("GNANI_API_KEY is required for GnaniProvider.")
+        self._api_key = api_key
+        self._timeout = timeout
+
+    def generate(self, request: LLMRequest) -> str:
+        model_name = request.model or "evon-v3.5"
+        payload = {
+            "model": model_name,
+            "messages": [
+                {"role": "system", "content": request.system_prompt},
+                {"role": "user", "content": request.user_prompt},
+            ],
+            "temperature": request.temperature,
+            "seed": request.seed,
+            "reasoning_effort": "none",
+        }
+        req = urllib.request.Request(
+            self.ENDPOINT,
+            data=json.dumps(payload).encode("utf-8"),
+            headers={
+                "Content-Type": "application/json",
+                "X-API-Key-ID": self._api_key,
+                "User-Agent": "CiteInvest-Pramaan/0.1",
+            },
+            method="POST",
+        )
+        with urllib.request.urlopen(req, timeout=self._timeout) as resp:
+            body = json.loads(resp.read().decode("utf-8"))
+        choices = body.get("choices") or []
+        if not choices:
+            return ""
+        msg = choices[0].get("message") or {}
+        return str(msg.get("content") or "")
 
 
 def build_prompt_hash(system_prompt: str, user_prompt: str) -> str:

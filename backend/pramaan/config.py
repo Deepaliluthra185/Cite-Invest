@@ -37,6 +37,7 @@ class Settings:
     llm_cache_dir: Path
     random_seed: int
     gemini_api_key: str | None
+    gnani_api_key: str | None
 
     @classmethod
     def from_env(cls, env_file: Path | None = None) -> Settings:
@@ -70,4 +71,5 @@ class Settings:
             llm_cache_dir=cache_dir,
             random_seed=int(os.getenv("PRAMAAN_RANDOM_SEED", "42")),
             gemini_api_key=os.getenv("GEMINI_API_KEY") or None,
+            gnani_api_key=os.getenv("GNANI_API_KEY") or None,
         )
