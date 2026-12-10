@@ -7,6 +7,7 @@ import { apiGet, apiPost, DocumentRecord, LanguageCode, TextSpan } from "@/lib/a
 import { LANGUAGE_OPTIONS, TIP_UI_COPY } from "@/lib/i18n";
 import { StatusMark } from "@/components/StatusMark";
 import { PdfSpanViewer } from "@/components/PdfSpanViewer";
+import { LiveJudgeFeed } from "@/components/LiveJudgeFeed";
 
 interface TipReport {
   asset_id: string;
@@ -68,6 +69,7 @@ function CheckTipInner() {
   } | null>(null);
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
+  const [judgeOpen, setJudgeOpen] = useState(false);
 
   const runCheck = async (e?: React.FormEvent) => {
     e?.preventDefault();
@@ -150,6 +152,14 @@ function CheckTipInner() {
           </p>
         </div>
 
+        <div className="flex flex-wrap items-center gap-2">
+            <button
+              type="button"
+              onClick={() => setJudgeOpen(true)}
+              className="px-3 py-1.5 text-[11px] font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer"
+            >
+              ■ Live Judge Feed
+            </button>
         <div className="flex hairline-border text-xs font-mono-num" role="group" aria-label="Explanation language">
           {LANGUAGE_OPTIONS.map((l) => (
             <button
@@ -165,6 +175,7 @@ function CheckTipInner() {
               {l.label}
             </button>
           ))}
+        </div>
         </div>
       </div>
 
@@ -425,6 +436,7 @@ function CheckTipInner() {
           </div>
         </div>
       )}
+      <LiveJudgeFeed open={judgeOpen} onClose={() => setJudgeOpen(false)} />
     </div>
   );
 }

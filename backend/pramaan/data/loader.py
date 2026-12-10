@@ -258,3 +258,84 @@ class PointInTimeDataStore:
         event = self._events_by_id[event_id]
         self._guard_record_dt(event.published_at, as_of_dt, label=f"event:{event_id}")
         return event
+
+
+# ---------------------------------------------------------------------------
+# Live Market Quote Adapter (strictly isolated from historical PointInTimeDataStore)
+# ---------------------------------------------------------------------------
+
+class LiveQuoteResult(BaseModel):
+    """Single live NSE/BSE market quote from yfinance. Strictly isolated from backtest store."""
+
+    ticker: str
+    display_name: str | None
+    last_price: float | None
+    currency: str
+    source: str
+    fetched_at: str
+    offline_fallback: bool
+    error: str | None
+
+
+class LiveMarketQuoteAdapter:
+    """Isolated live NSE quote adapter using yfinance. Never contaminates PointInTimeDataStore."""
+
+    SOURCE_LABEL = "Yahoo Finance / NSE (.NS)"
+
+    def fetch(self, ticker: str) -> LiveQuoteResult:
+        """Fetch a live quote for `ticker` (e.g. 'RELIANCE.NS'). Graceful offline fallback."""
+        import datetime as _dt
+        fetched_at = _dt.datetime.now(tz=_dt.timezone.utc).isoformat()
+        # Normalise: append .NS if no exchange suffix given
+        if "." not in ticker:
+            ticker = f"{ticker}.NS"
+        try:
+            import yfinance as yf  # Optional dependency; graceful fallback if absent
+            info = yf.Ticker(ticker).fast_info
+            # fast_info keys: last_price, currency, exchange, long_name, etc.
+            last_price = getattr(info, "last_price", None)
+            currency = getattr(info, "currency", "INR") or "INR"
+            display_name = getattr(info, "long_name", None) or ticker
+            if last_price is None:
+                return LiveQuoteResult(
+                    ticker=ticker,
+                    display_name=display_name,
+                    last_price=None,
+                    currency=currency,
+                    source=self.SOURCE_LABEL,
+                    fetched_at=fetched_at,
+                    offline_fallback=True,
+                    error="yfinance returned no price (market closed or ticker invalid)",
+                )
+            return LiveQuoteResult(
+                ticker=ticker,
+                display_name=display_name,
+                last_price=float(last_price),
+                currency=currency,
+                source=self.SOURCE_LABEL,
+                fetched_at=fetched_at,
+                offline_fallback=False,
+                error=None,
+            )
+        except ImportError:
+            return LiveQuoteResult(
+                ticker=ticker,
+                display_name=None,
+                last_price=None,
+                currency="INR",
+                source=self.SOURCE_LABEL,
+                fetched_at=fetched_at,
+                offline_fallback=True,
+                error="yfinance not installed; install with: pip install yfinance",
+            )
+        except Exception as exc:  # Network / rate-limit / API errors
+            return LiveQuoteResult(
+                ticker=ticker,
+                display_name=None,
+                last_price=None,
+                currency="INR",
+                source=self.SOURCE_LABEL,
+                fetched_at=fetched_at,
+                offline_fallback=True,
+                error=f"yfinance error: {exc!s}",
+            )

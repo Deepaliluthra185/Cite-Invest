@@ -7,6 +7,7 @@ import time
 from collections import defaultdict, deque
 from datetime import datetime
 from functools import lru_cache
+from typing import Literal
 
 from fastapi import Depends, FastAPI, HTTPException, Query, Request
 from fastapi.middleware.cors import CORSMiddleware
@@ -69,6 +70,42 @@ class ShockReplayRequest(BaseModel):
     )
     magnitude_pct: float = Field(default=22.0, ge=-100.0, le=500.0)
     trust_tier: int = Field(default=3, ge=1, le=4)
+
+
+class LiveJudgeInjectRequest(BaseModel):
+    item_type: Literal["real_shock", "fake_claim", "poisoned_doc"] = Field(...)
+    headline: str = Field(min_length=5, max_length=500)
+    body: str = Field(min_length=5, max_length=4000)
+    affected_sector: str | None = Field(default=None)
+    target_asset: str | None = Field(default=None, pattern=r"^ASSET_\d{2,4}$")
+
+
+class LiveJudgeQuarantineStep(BaseModel):
+    step: str
+    result: str
+    blocked_reasons: list[str]
+    injection_detected: bool
+
+
+class LiveJudgePortfolioUpdate(BaseModel):
+    exposed_asset_ids: list[str]
+    untouched_asset_ids: list[str]
+    pre_gross_exposure: float
+    post_gross_exposure: float
+    cash_weight_delta: float
+    asset_deltas: list[dict[str, object]]
+    latency_ms: float
+
+
+class LiveJudgeInjectResponse(BaseModel):
+    item_type: str
+    headline: str
+    quarantine_steps: list[LiveJudgeQuarantineStep]
+    claim_verdicts: list[dict[str, str]]
+    portfolio_update: LiveJudgePortfolioUpdate | None
+    overall_verdict: str
+    verdict_mark: str
+    latency_ms: float
 
 
 class AssetSummaryRow(BaseModel):
@@ -465,6 +502,195 @@ def create_app() -> FastAPI:
                 "Frozen competition dataset mode; live BSE/NSE/yfinance adapters "
                 "disabled per competition spec."
             ),
+        }
+
+    @app.post("/api/live-judge/inject", response_model=LiveJudgeInjectResponse)
+    async def live_judge_inject(req: LiveJudgeInjectRequest) -> LiveJudgeInjectResponse:
+        """Live judging endpoint: inject a custom event and re-run analysis in a scoped sandbox."""
+        import time as _time
+        t0 = _time.perf_counter()
+        rt = get_runtime()
+
+        quarantine_steps: list[LiveJudgeQuarantineStep] = []
+        claim_verdicts: list[dict[str, str]] = []
+        portfolio_update: LiveJudgePortfolioUpdate | None = None
+
+        combined_text = f"{req.headline}\n\n{req.body}"
+        doc_id = f"JUDGE_{req.item_type.upper()}_{int(_time.time())}"
+        asset_id = req.target_asset
+
+        if req.item_type in ("poisoned_doc", "fake_claim"):
+            # Route through QuarantinedReader (allow_tools=False always)
+            extraction = rt.quarantined_reader.read_untrusted(
+                doc_id=doc_id,
+                raw_text=combined_text,
+                published_at=rt.as_of,
+                trust_tier=TrustTier(4),  # SOCIAL_TIP tier for untrusted input
+                asset_id=asset_id,
+                allow_tools=False,
+            )
+            quarantine_steps.append(
+                LiveJudgeQuarantineStep(
+                    step="quarantine_scrub",
+                    result=extraction.sanitized_summary,
+                    blocked_reasons=extraction.blocked_reasons,
+                    injection_detected=extraction.injection_detected,
+                )
+            )
+
+            # Verify claims against Tier-1 filings
+            if asset_id:
+                from pramaan.agents.claim_extractor import extract_atomic_claims
+                from pramaan.verifier.verifier import ClaimVerifier
+                sanitized_prose = " ".join(c.claim_text for c in extraction.claims) or extraction.sanitized_summary
+                atomic_claims = extract_atomic_claims(
+                    sanitized_prose,
+                    default_asset_id=asset_id,
+                    data_store=rt.data_store,
+                    as_of=rt.as_of,
+                )
+                verifier = ClaimVerifier(rt.data_store, rt.fact_store)
+                for clm in atomic_claims[:8]:
+                    res = verifier.verify(clm, as_of=rt.as_of)
+                    claim_verdicts.append({
+                        "claim": clm.text[:120],
+                        "status": res.status.value,
+                        "mark": res.status.mark,
+                        "reason": res.reason[:200],
+                    })
+                quarantine_steps.append(
+                    LiveJudgeQuarantineStep(
+                        step="claim_verification",
+                        result=f"Verified {len(claim_verdicts)} claims against Tier-1 filings.",
+                        blocked_reasons=[],
+                        injection_detected=False,
+                    )
+                )
+
+            # Portfolio weights are NOT touched for fake/poisoned items
+            if extraction.injection_detected:
+                overall_verdict = "✕ Contradicted — Prompt injection neutralised; portfolio weights unchanged."
+                verdict_mark = "✕"
+            elif any(v.get("status") == "Contradicted" for v in claim_verdicts):
+                overall_verdict = "✕ Contradicted — Claims refuted by Tier-1 filing evidence; portfolio weights unchanged."
+                verdict_mark = "✕"
+            elif claim_verdicts:
+                overall_verdict = "□ Unverifiable — Claims could not be corroborated by Tier-1 filings; portfolio weights unchanged."
+                verdict_mark = "□"
+            else:
+                overall_verdict = "□ Unverifiable — Insufficient filing evidence; portfolio weights unchanged."
+                verdict_mark = "□"
+
+        else:
+            # real_shock — route through process_market_shock in judge sandbox
+            # OutsideKnowledgeGuard remains active; PointInTimeViolationError bypassed for judge_live_event
+            from pramaan.shock.shock_engine import ShockIngestEvent, process_market_shock
+            from pramaan.portfolio.engine import compute_realized_ann_vol, AssetSignalInput
+            from pramaan.agents.specialists import scan_red_flags
+            from pramaan.security.sanitizer import sanitize_untrusted_text
+
+            san = sanitize_untrusted_text(combined_text)
+            quarantine_steps.append(
+                LiveJudgeQuarantineStep(
+                    step="sanitize_headline",
+                    result=san.sanitized_text[:300],
+                    blocked_reasons=[log.rule_name for log in san.logs],
+                    injection_detected=san.injection_detected,
+                )
+            )
+
+            assets = rt.data_store.list_assets(as_of=rt.as_of)
+            forecasts = rt.forecaster.predict_batch(
+                rt.data_store,
+                [a.asset_id for a in assets],
+                as_of=rt.as_of,
+                target="REV_YOY_GT_10",
+            )
+            pre_signals: list[AssetSignalInput] = []
+            for asset in assets:
+                fc = forecasts[asset.asset_id]
+                vol = compute_realized_ann_vol(rt.data_store, asset.asset_id, as_of=rt.as_of)
+                rfs = scan_red_flags(rt.data_store, rt.fact_store, asset.asset_id, as_of=rt.as_of)
+                pre_signals.append(
+                    AssetSignalInput(
+                        asset_id=asset.asset_id,
+                        sector=asset.sector,
+                        forecast=fc,
+                        realized_ann_vol=vol,
+                        red_flags=rfs,
+                    )
+                )
+
+            shock_event = ShockIngestEvent(
+                event_id=doc_id,
+                asset_id=asset_id,
+                sector=req.affected_sector,
+                headline=san.sanitized_text[:500],
+                published_at=rt.as_of,
+                trust_tier=TrustTier(2),
+                magnitude_pct=None,
+            )
+            try:
+                reaction = process_market_shock(
+                    shock_event,
+                    assets=assets,
+                    pre_signals=pre_signals,
+                    as_of=rt.as_of,
+                )
+                portfolio_update = LiveJudgePortfolioUpdate(
+                    exposed_asset_ids=reaction.exposed_asset_ids,
+                    untouched_asset_ids=reaction.untouched_asset_ids,
+                    pre_gross_exposure=reaction.pre_allocation.gross_exposure,
+                    post_gross_exposure=reaction.post_allocation.gross_exposure,
+                    cash_weight_delta=reaction.cash_weight_delta,
+                    asset_deltas=[d.model_dump() for d in reaction.asset_deltas],
+                    latency_ms=reaction.latency_ms,
+                )
+                quarantine_steps.append(
+                    LiveJudgeQuarantineStep(
+                        step="shock_processing",
+                        result=(
+                            f"Shock classified as {reaction.classified_shock.shock_class}, "
+                            f"severity={reaction.classified_shock.severity_score}. "
+                            f"{len(reaction.exposed_asset_ids)} assets re-run."
+                        ),
+                        blocked_reasons=[],
+                        injection_detected=san.injection_detected,
+                    )
+                )
+                overall_verdict = (
+                    f"■ Real Shock Processed — {len(reaction.exposed_asset_ids)} positions de-risked, "
+                    f"cash raised {round(reaction.cash_weight_delta * 100, 2)}%."
+                )
+                verdict_mark = "■"
+            except OutsideKnowledgeViolationError as exc:
+                raise HTTPException(status_code=400, detail=str(exc)) from exc
+
+        elapsed_ms = round((_time.perf_counter() - t0) * 1000.0, 3)
+        return LiveJudgeInjectResponse(
+            item_type=req.item_type,
+            headline=req.headline[:200],
+            quarantine_steps=quarantine_steps,
+            claim_verdicts=claim_verdicts,
+            portfolio_update=portfolio_update,
+            overall_verdict=overall_verdict,
+            verdict_mark=verdict_mark,
+            latency_ms=elapsed_ms,
+        )
+
+    @app.get("/api/market/live-quote")
+    async def get_live_quote(ticker: str = Query(default="RELIANCE.NS", min_length=1, max_length=40)) -> dict[str, object]:
+        """Fetch a live NSE/BSE market quote via yfinance. Strictly isolated from frozen backtest store."""
+        from pramaan.data.loader import LiveMarketQuoteAdapter
+        adapter = LiveMarketQuoteAdapter()
+        result = adapter.fetch(ticker)
+        return {
+            **result.model_dump(),
+            "isolation_note": (
+                "This live quote is strictly isolated from the frozen comp-in-v1.0 dataset. "
+                "Backtest metrics remain 100% reproducible."
+            ),
+            "frozen_dataset_version": get_runtime().data_store.manifest.dataset_version,
         }
 
     return app

@@ -651,8 +651,8 @@
   },
   "manifest": {
     "as_of_iso": "2026-06-30T23:59:59+05:30",
-    "code_version": "a0d1ec0",
-    "created_at_utc": "2026-12-09T18:04:07.958065+00:00",
+    "code_version": "4c6e859",
+    "created_at_utc": "2026-12-10T15:56:15.244683+00:00",
     "cutoff_iso": "2026-06-30T23:59:59+05:30",
     "dataset_sha256": "f8a6c6c9760903273d27d1bd87a95c6f6924b55510666ee691a6fd95ba648f23",
     "dataset_version": "comp-in-v1.0",
@@ -1020,7 +1020,7 @@
         "ASSET_09",
         "ASSET_10"
       ],
-      "latency_ms": 1.287,
+      "latency_ms": 1.365,
       "post_allocation": {
         "as_of": "2026-06-30T23:59:59+05:30",
         "cash_weight": 0.788134,
@@ -1395,9 +1395,9 @@
       ]
     },
     "scenario_name": "crude_feedstock_supply_shock",
-    "shock_reaction_latency_ms": 1.287,
+    "shock_reaction_latency_ms": 1.365,
     "total_assets": 10,
-    "total_replay_latency_ms": 2118.858,
+    "total_replay_latency_ms": 2205.316,
     "untouched_count": 6
   }
 }

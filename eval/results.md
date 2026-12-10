@@ -3,7 +3,7 @@
 - **Run ID**: `eval_20260630_seed42`
 - **Dataset**: `comp-in-v1.0` (`sha256:f8a6c6c97609`)
 - **Cutoff / As-Of**: `2026-06-30T23:59:59+05:30`
-- **Code Version**: `a0d1ec0` | **Seed**: `42`
+- **Code Version**: `4c6e859` | **Seed**: `42`
 
 ## 1. Grounding & Citation Metrics (10 Assets)
 - **Total Specialist Claims Evaluated**: 49
@@ -44,4 +44,4 @@
 - **Scenario**: `crude_feedstock_supply_shock`
 - **Exposed / Untouched Assets**: 4 / 6
 - **Gross Exposure**: 0.4691 -> 0.2119 (Cash raised: 25.72%)
-- **Shock Reaction Latency**: 1.287 ms (Total replay: 2118.858 ms)
+- **Shock Reaction Latency**: 1.365 ms (Total replay: 2205.316 ms)

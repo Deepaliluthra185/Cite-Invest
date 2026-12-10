@@ -36,6 +36,9 @@ export function AppShell({ children }: { children: React.ReactNode }) {
   const [proofOpen, setProofOpen] = useState(false);
   const [shortcutsOpen, setShortcutsOpen] = useState(false);
   const [tourOpen, setTourOpen] = useState(false);
+  const [liveMode, setLiveMode] = useState(false);
+  const [liveQuote, setLiveQuote] = useState<{ ticker: string; last_price: number | null; offline_fallback: boolean; error: string | null } | null>(null);
+  const [liveQuoteLoading, setLiveQuoteLoading] = useState(false);
 
   useEffect(() => {
     const saved = typeof window !== "undefined" ? localStorage.getItem("pramaan_theme") : null;
@@ -65,6 +68,27 @@ export function AppShell({ children }: { children: React.ReactNode }) {
     setDark(next);
     document.documentElement.classList.toggle("dark", next);
     localStorage.setItem("pramaan_theme", next ? "dark" : "light");
+  };
+
+  const fetchLiveQuote = async () => {
+    setLiveQuoteLoading(true);
+    try {
+      const res = await fetch(`${getApiBase()}/api/market/live-quote?ticker=RELIANCE.NS`);
+      if (res.ok) {
+        const d = await res.json();
+        setLiveQuote(d);
+      }
+    } catch {
+      // silent fail
+    } finally {
+      setLiveQuoteLoading(false);
+    }
+  };
+
+  const toggleMode = () => {
+    const next = !liveMode;
+    setLiveMode(next);
+    if (next) fetchLiveQuote();
   };
 
   const ribbonDataset = health
@@ -130,6 +154,16 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           <div className="flex items-center gap-2 shrink-0">
             <button
               type="button"
+              onClick={toggleMode}
+              title={liveMode ? "Live NSE Feed (yfinance) — click for Frozen Benchmark" : "Frozen Benchmark: comp-in-v1.0 — click for Live NSE Feed"}
+              className={`hidden md:inline-flex px-2.5 py-1.5 text-[11px] font-mono-num hairline-border cursor-pointer items-center gap-1.5 ${
+                liveMode ? "bg-[var(--fg)] text-[var(--bg)]" : "hover:bg-[var(--highlight-bg)]"
+              }`}
+            >
+              {liveMode ? "LIVE NSE (yfinance)" : "FROZEN: comp-in-v1.0"}
+            </button>
+            <button
+              type="button"
               onClick={() => setTourOpen(true)}
               className="hidden sm:inline-flex px-2.5 py-1.5 text-[11px] font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer"
             >
@@ -155,6 +189,37 @@ export function AppShell({ children }: { children: React.ReactNode }) {
           </div>
         </div>
       </header>
+
+      {liveMode && (
+        <div className="hairline-b bg-[var(--surface-subtle)] relative z-20">
+          <div className="max-w-6xl mx-auto px-6 py-1.5 flex flex-wrap items-center gap-3 text-[10px] font-mono-num tracking-wider">
+            <span className="font-semibold uppercase">Live NSE Feed (yfinance)</span>
+            {liveQuoteLoading && <span className="muted-text">Fetching RELIANCE.NS…</span>}
+            {liveQuote && !liveQuoteLoading && (
+              <>
+                <span>
+                  RELIANCE.NS:{" "}
+                  {liveQuote.last_price !== null
+                    ? `₹${liveQuote.last_price.toFixed(2)}`
+                    : "N/A"}
+                </span>
+                <span className="muted-text">
+                  Source: Yahoo Finance / NSE (.NS)
+                </span>
+                {liveQuote.offline_fallback && (
+                  <span className="danger-text">
+                    ⚠ Offline fallback — {liveQuote.error}
+                  </span>
+                )}
+                <span className="muted-text">|</span>
+                <span className="muted-text">
+                  Frozen dataset unaffected · backtest metrics reproducible
+                </span>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <main className="flex-1 min-w-0 relative z-10">{children}</main>
 

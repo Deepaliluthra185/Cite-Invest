@@ -5,6 +5,7 @@ import { useSearchParams } from "next/navigation";
 import Link from "next/link";
 import { apiGet, apiPost } from "@/lib/api";
 import { NavCurveChart } from "@/components/Charts";
+import { LiveJudgeFeed } from "@/components/LiveJudgeFeed";
 
 interface PortfolioReport {
   as_of: string;
@@ -103,6 +104,7 @@ function PortfolioInner() {
   const [shockRes, setShockRes] = useState<ShockReplayResponse | null>(null);
   const [shockLoading, setShockLoading] = useState(false);
   const [shockError, setShockError] = useState<string | null>(null);
+  const [judgeOpen, setJudgeOpen] = useState(false);
 
   useEffect(() => {
     apiGet<PortfolioReport>("/api/portfolio")
@@ -237,6 +239,14 @@ function PortfolioInner() {
               exposed assets and auto-de-risking to cash without any LLM calls.
             </p>
           </div>
+          <div className="flex flex-wrap gap-2 shrink-0">
+              <button
+                type="button"
+                onClick={() => setJudgeOpen(true)}
+                className="px-4 py-2.5 text-xs font-mono-num hairline-border hover:bg-[var(--highlight-bg)] cursor-pointer shrink-0"
+              >
+                ■ Live Judge Feed
+              </button>
           <button
             type="button"
             onClick={() => triggerShock()}
@@ -245,6 +255,7 @@ function PortfolioInner() {
           >
             {shockLoading ? "Simulating…" : "Simulate Crude Oil Shock"}
           </button>
+          </div>
         </div>
 
         <form onSubmit={triggerShock} className="grid grid-cols-1 md:grid-cols-4 gap-3 text-xs font-mono-num">
@@ -437,6 +448,7 @@ function PortfolioInner() {
           </table>
         </div>
       </section>
+      <LiveJudgeFeed open={judgeOpen} onClose={() => setJudgeOpen(false)} />
     </div>
   );
 }
